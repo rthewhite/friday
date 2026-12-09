@@ -27,6 +27,8 @@ export interface AgentRun extends Record<string, unknown> {
   summary: string | null;
   toolCalls: number;
   tokens: number;
+  /** Some of `tokens` were estimated: a model whose server reports no usage. */
+  tokensEstimated?: boolean;
   conversationId: string | null;
 }
 
@@ -51,6 +53,8 @@ export interface Agent extends Record<string, unknown> {
   startable: boolean;
   tools: ToolEntry[];
   budgets: Budgets;
+  /** A stored model's id; without one the agent runs on the default. */
+  model?: string;
   unmatched: string[];
   running: AgentRun | null;
   nextRunAt: string | null;
@@ -63,6 +67,15 @@ export interface AgentTool {
   owner: string;
   description: string;
 }
+
+/** GET /api/agents/models: the models the user may pick, and what an agent without one runs on. */
+export interface AgentModels {
+  models: Array<{ id: string; label: string; provider: string; providerLabel: string }>;
+  default: { label: string; provider: string; model: string } | null;
+}
+
+/** The editor's first model option: `Default (gemini-flash-latest)`. */
+export const defaultModelLabel = (m: AgentModels) => (m.default ? `Default (${m.default.label})` : "Default");
 
 /** Budget ranges and defaults, as core checks them. */
 export const BUDGETS: Record<keyof Budgets, { min: number; max: number; default: number; label: string }> = {

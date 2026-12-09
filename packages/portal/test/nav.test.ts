@@ -14,9 +14,11 @@ test("an admin sees the module UIs under Modules and the System pages starting w
   const items = navItems(uis, (id) => id === "media", "admin");
   assert.deepEqual(groupOf(items, "Assistant"), ["Talk", "Chat", "Conversations", "Agents"]);
   assert.deepEqual(groupOf(items, "Modules"), ["Media"], "only usable module UIs, and no Modules page here");
-  assert.deepEqual(groupOf(items, "System"), ["Modules", "Configuration", "Connections", "Voice devices", "Alerts", "Remote modules", "Jobs", "Users"]);
+  assert.deepEqual(groupOf(items, "System"), ["Modules", "Configuration", "Models", "Connections", "Voice devices", "Alerts", "Remote modules", "Jobs", "Users"]);
   assert.equal(items.find((i) => i.label === "Modules")?.to, "/settings/modules");
   assert.ok(isAdminPath("/settings/modules"), "a member opening it gets the admin-only page");
+  assert.equal(items.find((i) => i.label === "Models")?.to, "/settings/models");
+  assert.ok(isAdminPath("/settings/models"), "a member opening Models gets the admin-only page");
 });
 
 test("module UIs are ordered by nav.order, then label", () => {
