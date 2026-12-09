@@ -10,9 +10,21 @@ test("/api/me tells who I am, my role, whether I'm the owner, and that auth is o
     const sanne = app.browser();
     await sanne.login("/", member);
     const mine = (await (await sanne.fetch("/api/me")).json()) as Record<string, unknown>;
-    assert.deepEqual({ ...mine, id: "x" }, { id: "x", name: "Sanne", email: "sanne@example.org", role: "member", owner: false, authEnabled: true });
+    assert.deepEqual({ ...mine, id: "x" }, { id: "x", name: "Sanne", email: "sanne@example.org", role: "member", owner: false, authEnabled: true, authProvider: null });
     const theirs = (await (await owner.fetch("/api/me")).json()) as Record<string, unknown>;
     assert.equal(theirs.owner, true);
+  } finally {
+    await app.close();
+  }
+});
+
+test("/api/me reports the configured provider name", async () => {
+  const app = await startAuthApp({ settings: { providerName: "Okta" } });
+  try {
+    const sanne = app.browser();
+    await sanne.login("/", member);
+    const mine = (await (await sanne.fetch("/api/me")).json()) as Record<string, unknown>;
+    assert.equal(mine.authProvider, "Okta");
   } finally {
     await app.close();
   }

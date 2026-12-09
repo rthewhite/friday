@@ -98,6 +98,11 @@ export class Auth {
     return this.opts.mode.kind === "oidc" ? this.opts.mode.oidc : undefined;
   }
 
+  /** The provider's configured name (FRIDAY_AUTH_PROVIDER_NAME); undefined when unset and in dev mode. */
+  get providerName(): string | undefined {
+    return this.settings?.providerName;
+  }
+
   /** The session cookie's name for the current public URL. */
   cookieName(): string {
     return sessionCookieName(this.opts.publicUrl());

@@ -2,8 +2,8 @@
 
 ## 1. Provider name in configuration and /api/me
 
-- [ ] 1.1 Read `FRIDAY_AUTH_PROVIDER_NAME` in `authMode` (`packages/core/src/auth/config.ts`) into `OidcSettings.providerName`: trimmed, and empty counts as unset. Verify with new cases in `packages/core/test/auth-config.test.ts` (set, unset, whitespace only).
-- [ ] 1.2 Expose the name through `Auth`, and add `authProvider` (string or null; null in dev mode) to `GET /api/me` in `user-routes.ts`. Verify in `packages/core/test/users-api.test.ts` that `authProvider` is `"Okta"` when it is set, null when it is unset, and null for the dev user.
+- [x] 1.1 Read `FRIDAY_AUTH_PROVIDER_NAME` in `authMode` (`packages/core/src/auth/config.ts`) into `OidcSettings.providerName`: trimmed, and empty counts as unset. Verify with new cases in `packages/core/test/auth-config.test.ts` (set, unset, whitespace only).
+- [x] 1.2 Expose the name through `Auth`, and add `authProvider` (string or null; null in dev mode) to `GET /api/me` in `user-routes.ts`. Verify in `packages/core/test/users-api.test.ts` that `authProvider` is `"Okta"` when it is set, null when it is unset, and null for the dev user.
 
 ## 2. Keep the ID token per session and build the hinted end-session URL
 
