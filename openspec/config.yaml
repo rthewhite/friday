@@ -193,15 +193,19 @@ context: |
   server clears mcp:<name>. Remote runner allows all; the test host takes access(user, tool?). Portal: hasPage needs
   available, ModuleGate says "isn't available to you" (gateReason), ModuleAccessSection.vue in the Modules drawer,
   lib/access.ts. Friday
-  is the OIDC client of Authentik (oidc.ts: discovery from FRIDAY_AUTH_ISSUER, arctic OAuth2Client, PKCE + state +
-  nonce, ID token claims checked without JWKS, groups from userinfo when missing; routes.ts: /auth/login,
-  /auth/callback, POST /auth/logout). config.ts authMode: env only (FRIDAY_AUTH_ISSUER/_CLIENT_ID/_CLIENT_SECRET,
-  _USER_GROUP friday-users, _ADMIN_GROUP friday-admins); OIDC needs FRIDAY_MASTER_KEY and FRIDAY_PUBLIC_URL; without
+  is the OIDC client of Authentik at home, plain OIDC so Okta works too (oidc.ts: discovery from FRIDAY_AUTH_ISSUER,
+  arctic OAuth2Client, PKCE + state + nonce, ID token claims checked without JWKS, groups from userinfo when missing;
+  finish/refresh also return the raw ID token; endSessionUrl(hint) = the discovered http(s) end_session_endpoint with
+  id_token_hint, no post_logout_redirect_uri; routes.ts: /auth/login, /auth/callback, POST /auth/logout, which reads
+  the session's ID token before ending it, and the refusal pages hint with that login's token).
+  config.ts authMode: env only (FRIDAY_AUTH_ISSUER/_CLIENT_ID/_CLIENT_SECRET, _USER_GROUP friday-users, _ADMIN_GROUP
+  friday-admins, optional _PROVIDER_NAME: the name pages and the portal show, via /api/me authProvider, else "your
+  login provider"); OIDC needs FRIDAY_MASTER_KEY and FRIDAY_PUBLIC_URL; without
   an issuer only loopback peers are the dev user (id dev, admin) and a non-localhost public URL refuses to start.
   users.ts: JIT provisioning keyed on (issuer, subject), a new subject with a known email is refused, role from groups
   at every login and claim refresh, first admin recorded once as owner, disable. sessions.ts: cookie
-  __Host-friday_session (friday_session on http), SHA-256 of a 256-bit token stored, refresh token sealed, 30 days
-  idle; auth.ts Auth.authenticate refreshes claims once a day (single-flight per session; refused or no group ends
+  __Host-friday_session (friday_session on http), SHA-256 of a 256-bit token stored, refresh token sealed, latest ID
+  token sealed too (migration 15, AAD auth / session/id_token; replaced by a refresh that brings one), 30 days idle; auth.ts Auth.authenticate refreshes claims once a day (single-flight per session; refused or no group ends
   it, unreachable keeps it) and remembers the user per request (requestUser(req)). app.ts checks every /api request
   before routing (cross-origin first, then 401 unauthenticated, then access.ts adminOnly by path segment: config, mcp,
   keys, devices, oauth, jobs, alerts, users, POST modules/:id/reload, PUT modules/:id/enabled → 403 forbidden); without deps.auth (tests of

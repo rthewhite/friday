@@ -27,8 +27,8 @@
 
 ## 5. Docs and deploy
 
-- [ ] 5.1 Make the README's "Users and login" section provider-neutral, document `FRIDAY_AUTH_PROVIDER_NAME` and the hinted logout link, and add an "Okta" part: issuer (`…/oauth2/default` or the org URL, exactly as in discovery), a Web app with the Refresh Token grant and redirect `<public URL>/auth/callback`, a `groups` claim filtered to Friday's groups and included in any scope, the 7-day refresh idle window and how to raise it, and that signing out of Okta's dashboard always works. Verify that the section reads correctly and that every variable it names exists in `config.ts`.
-- [ ] 5.2 Document `FRIDAY_AUTH_PROVIDER_NAME` in `.env.example` with neutral wording around it, set it to `Authentik` as a plain `env` value in `deploy/k8s.yaml`, and update the auth paragraph of `openspec/config.yaml` (stored ID token, hinted end-session URL, provider name). Verify with `kubectl apply --dry-run=client -f deploy/k8s.yaml` (or a YAML parse) and `openspec validate okta-compatible-logout --strict`.
+- [x] 5.1 Make the README's "Users and login" section provider-neutral, document `FRIDAY_AUTH_PROVIDER_NAME` and the hinted logout link, and add an "Okta" part: issuer (`…/oauth2/default` or the org URL, exactly as in discovery), a Web app with the Refresh Token grant and redirect `<public URL>/auth/callback`, a `groups` claim filtered to Friday's groups and included in any scope, the 7-day refresh idle window and how to raise it, and that signing out of Okta's dashboard always works. Verify that the section reads correctly and that every variable it names exists in `config.ts`.
+- [x] 5.2 Document `FRIDAY_AUTH_PROVIDER_NAME` in `.env.example` with neutral wording around it, set it to `Authentik` as a plain `env` value in `deploy/k8s.yaml`, and update the auth paragraph of `openspec/config.yaml` (stored ID token, hinted end-session URL, provider name). Verify with `kubectl apply --dry-run=client -f deploy/k8s.yaml` (or a YAML parse) and `openspec validate okta-compatible-logout --strict`.
 
 ## 6. Integration checks
 
