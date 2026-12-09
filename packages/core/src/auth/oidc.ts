@@ -151,7 +151,8 @@ export class OidcClient implements ClaimsRefresher {
       return undefined;
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
-    if (idTokenHint) url.searchParams.set("id_token_hint", idTokenHint);
+    // Appended as is: URLSearchParams would re-encode the endpoint's own query (`a%20b` to `a+b`, `flag` to `flag=`).
+    if (idTokenHint) url.search = `${url.search ? `${url.search}&` : "?"}id_token_hint=${encodeURIComponent(idTokenHint)}`;
     return url.toString();
   }
 

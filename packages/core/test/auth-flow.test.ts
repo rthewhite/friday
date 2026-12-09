@@ -53,6 +53,8 @@ test("the end-session URL carries the ID token hint, keeps the endpoint's query,
   assert.equal(bare.url, `${bare.issuer}end-session/`);
   const tenant = await url("https://idp.example/logout?tenant=home", "eyJ");
   assert.equal(tenant.url, "https://idp.example/logout?tenant=home&id_token_hint=eyJ");
+  const odd = await url("https://idp.example/logout?flag&next=a%20b#top", "eyJ");
+  assert.equal(odd.url, "https://idp.example/logout?flag&next=a%20b&id_token_hint=eyJ#top", "the endpoint's own query is kept byte for byte");
   assert.equal((await url(null, "eyJ")).url, undefined, "no endpoint advertised");
   assert.equal((await url("javascript:alert(1)", "eyJ")).url, undefined, "not http(s)");
   assert.equal((await url("not a url", "eyJ")).url, undefined, "not a URL");

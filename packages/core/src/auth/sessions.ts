@@ -1,8 +1,8 @@
 /**
  * Browser sessions in friday.db. The cookie carries a random 256-bit token; only its SHA-256 is stored. The
  * provider's refresh token is sealed with the master key (AAD `auth:session` / `refresh_token`) and used to refresh
- * the session's claims once they are a day old. The latest ID token is sealed too (AAD `auth:session` / `id_token`),
- * for the hint of the provider's end-session URL. A session ends after 30 days without use.
+ * the session's claims once they are a day old. The latest ID token is sealed too (AAD scope `auth`, key
+ * `session/id_token`), for the hint of the provider's end-session URL. A session ends after 30 days without use.
  */
 import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -125,14 +125,16 @@ export class SessionStore {
 
   /** Record a successful claim refresh; a rotated refresh token or a new ID token replaces the stored one. */
   markRefreshed(id: string, refreshToken?: string, idToken?: string): void {
-    this.db.prepare("UPDATE sessions SET refreshed_at = ? WHERE token_hash = ?").run(this.now().toISOString(), id);
-    if (refreshToken !== undefined) this.replaceRefreshToken(id, refreshToken);
-    if (idToken !== undefined) {
-      const sealed = this.seal(idToken, ID_TOKEN_SEAL_KEY);
-      this.db
-        .prepare("UPDATE sessions SET id_token_ct = ?, id_token_iv = ?, id_token_tag = ? WHERE token_hash = ?")
-        .run(sealed?.ciphertext ?? null, sealed?.iv ?? null, sealed?.tag ?? null, id);
-    }
+    // One statement, so the refresh time never lands without the rotated refresh token it goes with.
+    const set = ["refreshed_at = ?"];
+    const values: (string | Uint8Array | null)[] = [this.now().toISOString()];
+    const add = (column: "refresh_token" | "id_token", sealed: ReturnType<SessionStore["seal"]>) => {
+      set.push(`${column}_ct = ?`, `${column}_iv = ?`, `${column}_tag = ?`);
+      values.push(sealed?.ciphertext ?? null, sealed?.iv ?? null, sealed?.tag ?? null);
+    };
+    if (refreshToken !== undefined) add("refresh_token", this.seal(refreshToken));
+    if (idToken !== undefined) add("id_token", this.seal(idToken, ID_TOKEN_SEAL_KEY));
+    this.db.prepare(`UPDATE sessions SET ${set.join(", ")} WHERE token_hash = ?`).run(...values, id);
   }
 
   /** Called with the ids of sessions that ended (logout, idle, refused refresh, a disabled user), to close what they opened. */

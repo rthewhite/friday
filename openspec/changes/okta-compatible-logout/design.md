@@ -28,7 +28,7 @@ Okta's `/logout` requires `id_token_hint`. Okta's docs say an expired but otherw
 
 ### Friday builds the hinted URL on the server
 
-`OidcClient.endSessionUrl(idTokenHint?: string)` takes the discovered endpoint. It returns `undefined` when the endpoint is missing or isn't an http(s) URL, sets `id_token_hint` with `URL.searchParams.set` (which keeps the endpoint's own query), and returns the string. The portal never builds it.
+`OidcClient.endSessionUrl(idTokenHint?: string)` takes the discovered endpoint. It returns `undefined` when the endpoint is missing or isn't an http(s) URL, appends `id_token_hint=<encodeURIComponent(token)>` to the endpoint's query as it is (not through `URLSearchParams`, which would re-encode the endpoint's own parameters), and returns the string. The portal never builds it.
 
 *Alternative:* return the endpoint and the ID token separately and let the portal join them. That spreads the logic across two places and gains nothing, because the token reaches the browser either way.
 
