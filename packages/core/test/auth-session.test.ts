@@ -198,3 +198,46 @@ test("a provider that never answers the refresh is given up on, and the request 
     await app.close();
   }
 });
+
+test("a claim refresh that brings a new ID token replaces the session's, so logout hints with the new one", async () => {
+  const app = await startAuthApp({ person: member });
+  try {
+    const b = app.browser();
+    await b.login();
+    const first = app.provider.idTokens.at(-1)!;
+    app.advance(25 * HOUR);
+    assert.equal((await me(app, b)).status, 200);
+    assert.equal(app.provider.calls.refresh_token, 1);
+    const refreshed = app.provider.idTokens.at(-1)!;
+    assert.notEqual(refreshed, first);
+    const { endSessionUrl } = (await (await b.fetch("/auth/logout", { method: "POST" })).json()) as { endSessionUrl: string };
+    assert.equal(new URL(endSessionUrl).searchParams.get("id_token_hint"), refreshed);
+  } finally {
+    await app.close();
+  }
+});
+
+test("no ID token is ever written to the log: login, refresh, refusal, a lost group and logout", async () => {
+  const app = await startAuthApp({ person: member });
+  try {
+    const b = app.browser();
+    await b.login();
+    app.advance(25 * HOUR);
+    await me(app, b);
+    await app.browser().login("/", { sub: "sub-guest", email: "guest@example.org", groups: ["family"] });
+    await b.fetch("/auth/logout", { method: "POST" });
+    const c = app.browser();
+    await c.login("/", member);
+    app.advance(25 * HOUR);
+    app.provider.person = { ...member, groups: [] };
+    assert.equal((await me(app, c)).status, 401, "lost every Friday group");
+    assert.ok(app.provider.idTokens.length >= 4);
+    assert.ok(app.logs.length > 0);
+    for (const jwt of app.provider.idTokens) {
+      const payload = jwt.split(".")[1]!;
+      assert.ok(app.logs.every((l) => !l.includes(jwt) && !l.includes(payload)), "an ID token in the log");
+    }
+  } finally {
+    await app.close();
+  }
+});

@@ -57,10 +57,16 @@ export function addAuthRoutes(router: Router, deps: AuthRouteDeps): void {
   // each other's state and verifier. States are arctic's base64url values; anything else names no cookie.
   const cookieName = (state: string | null): string | undefined => (state && /^[A-Za-z0-9_-]{16,128}$/.test(state) ? `${loginCookieName(publicUrl())}_${state}` : undefined);
 
-  const noAccess = async (res: ServerResponse, reason: string) => {
-    const end = await oidc.endSessionUrl();
+  // The provider as users see it: FRIDAY_AUTH_PROVIDER_NAME, else no name at all.
+  const provider = auth.providerName;
+  const atProvider = provider ? `in ${provider}` : "at your login provider";
+  const logOutLabel = provider ? `Log out of ${provider} to use another account` : "Log out at your login provider to use another account";
+
+  /** The refusal page; its provider logout link carries the refused login's ID token as the hint. */
+  const noAccess = async (res: ServerResponse, reason: string, idToken: string | undefined) => {
+    const end = await oidc.endSessionUrl(idToken);
     page(res, 403, "No access to Friday", reason, [
-      ...(end ? [{ href: end, label: "Log out of Authentik to use another account" }] : []),
+      ...(end ? [{ href: end, label: logOutLabel }] : []),
       { href: "/auth/login", label: "Try again" },
     ]);
   };
@@ -106,24 +112,24 @@ export function addAuthRoutes(router: Router, deps: AuthRouteDeps): void {
       // Only a LoginError's message is meant for the page; anything else is described generically.
       return failed(res, e instanceof LoginError ? `The login could not be completed: ${e.message}.` : "The login could not be completed. Try again in a moment.", e instanceof LoginError ? 400 : 502);
     }
-    const { claims, refreshToken } = result;
+    const { claims, refreshToken, idToken } = result;
     const role = roleFromGroups(claims.groups, auth.settings!);
     if (!role) {
       log.log(`auth: refused ${claims.subject}: not in a Friday group (groups: ${JSON.stringify(claims.groups)})`);
-      return noAccess(res, "Your account is not in a Friday group. Ask an admin to add you in Authentik.");
+      return noAccess(res, `Your account is not in a Friday group. Ask an admin to add you to one ${atProvider}.`, idToken);
     }
     const provisioned = users.provision({ ...claims, role });
     if (!provisioned.ok) {
       const other = users.identity(provisioned.conflictingUserId);
       log.warn(`auth: refused ${claims.subject}: its email belongs to user ${provisioned.conflictingUserId} (subject ${other?.subject}); has the provider's subject mode changed?`);
-      return noAccess(res, "Your email address belongs to another Friday account. An admin has to resolve this.");
+      return noAccess(res, "Your email address belongs to another Friday account. An admin has to resolve this.", idToken);
     }
     const { user, created } = provisioned;
     if (user.disabled) {
       log.log(`auth: refused ${user.id}: disabled`);
-      return noAccess(res, "Your Friday account is disabled. Ask an admin to enable it.");
+      return noAccess(res, "Your Friday account is disabled. Ask an admin to enable it.", idToken);
     }
-    const token = sessions.create(user.id, refreshToken);
+    const token = sessions.create(user.id, refreshToken, idToken);
     log.log(`auth: ${user.name} (${user.id}, ${user.role}) logged in${created ? " for the first time" : ""}`);
     res.setHeader("set-cookie", [
       clearCookie(loginCookie!, publicUrl()),
@@ -136,9 +142,13 @@ export function addAuthRoutes(router: Router, deps: AuthRouteDeps): void {
   });
 
   router.add("POST", "/auth/logout", async (req, res) => {
-    sessions.endToken(readCookie(req.headers.cookie, auth.cookieName()));
+    const token = readCookie(req.headers.cookie, auth.cookieName());
+    // The hint is read before the session ends: afterwards its ID token is gone.
+    const session = sessions.resolve(token);
+    const idToken = session ? sessions.idToken(session.id) : undefined;
+    sessions.endToken(token);
     res.setHeader("set-cookie", clearCookie(auth.cookieName(), publicUrl()));
-    sendJson(res, { endSessionUrl: (await oidc.endSessionUrl()) ?? null });
+    sendJson(res, { endSessionUrl: (await oidc.endSessionUrl(idToken)) ?? null });
   });
 }
 

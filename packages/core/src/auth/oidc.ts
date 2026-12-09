@@ -1,6 +1,6 @@
 /**
- * Friday as an OpenID Connect client of the household's provider (Authentik): discovery from the issuer, the
- * authorization-code flow with PKCE (S256), state and nonce, and claim refreshes with the refresh token. The ID token
+ * Friday as an OpenID Connect client of the household's provider (Authentik at home, or Okta): discovery from the
+ * issuer, the authorization-code flow with PKCE (S256), state and nonce, and claim refreshes with the refresh token. The ID token
  * comes straight from the token endpoint over TLS, so its claims are checked (iss, aud, exp, nonce) without verifying
  * its signature, as OIDC Core 3.1.3.7 allows. Groups missing from the ID token are read from the userinfo endpoint.
  * Logging out at the provider is RP-initiated logout: its end-session endpoint with the session's ID token as

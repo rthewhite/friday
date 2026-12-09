@@ -13,11 +13,11 @@
 
 ## 3. Logout, refusal pages and refresh use the hint, with neutral wording
 
-- [ ] 3.1 In the callback, store `result.idToken` with the new session, and build the refusal pages' link (no group, conflicting email, disabled user) with that login's ID token. Verify in `packages/core/test/auth-flow.test.ts` that the no-access page links to the fixture's end-session endpoint with `id_token_hint` set to that login's ID token, and that no session or user row is created.
-- [ ] 3.2 Make `POST /auth/logout` read the session's ID token before it ends the session, and answer `endSessionUrl` with the hint. Verify in auth-flow tests that after a login, `endSessionUrl` carries the session's ID token; that without a session it is the bare endpoint; and that the cross-origin 403 still keeps the session.
-- [ ] 3.3 Store the refreshed ID token in `Auth.refreshClaims` (`markRefreshed`). Verify in `packages/core/test/auth-session.test.ts` that after a claim refresh with a new ID token from the fixture, logout's `endSessionUrl` carries the new token.
-- [ ] 3.4 Replace "Authentik" in `routes.ts` with the configured name, or "your login provider" / "Log out at your login provider to use another account" when it is unset. Verify with auth-flow tests for both cases, and with `grep -rn Authentik packages/core/src` finding no user-facing text.
-- [ ] 3.5 Check that no log line contains an ID token. Verify with a test that captures the auth log during login, refresh, refusal and logout, and asserts that the fixture's ID tokens never appear in it.
+- [x] 3.1 In the callback, store `result.idToken` with the new session, and build the refusal pages' link (no group, conflicting email, disabled user) with that login's ID token. Verify in `packages/core/test/auth-flow.test.ts` that the no-access page links to the fixture's end-session endpoint with `id_token_hint` set to that login's ID token, and that no session or user row is created.
+- [x] 3.2 Make `POST /auth/logout` read the session's ID token before it ends the session, and answer `endSessionUrl` with the hint. Verify in auth-flow tests that after a login, `endSessionUrl` carries the session's ID token; that without a session it is the bare endpoint; and that the cross-origin 403 still keeps the session.
+- [x] 3.3 Store the refreshed ID token in `Auth.refreshClaims` (`markRefreshed`). Verify in `packages/core/test/auth-session.test.ts` that after a claim refresh with a new ID token from the fixture, logout's `endSessionUrl` carries the new token.
+- [x] 3.4 Replace "Authentik" in `routes.ts` with the configured name, or "your login provider" / "Log out at your login provider to use another account" when it is unset. Verify with auth-flow tests for both cases, and with `grep -rn Authentik packages/core/src` finding no user-facing text.
+- [x] 3.5 Check that no log line contains an ID token. Verify with a test that captures the auth log during login, refresh, refusal and logout, and asserts that the fixture's ID tokens never appear in it.
 
 ## 4. Portal wording
 

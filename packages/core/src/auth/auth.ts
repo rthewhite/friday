@@ -175,7 +175,7 @@ export class Auth {
       return "ended";
     }
     const updated = users.refresh(user.id, { email: outcome.claims.email, name: outcome.claims.name, preferredUsername: outcome.claims.preferredUsername, role });
-    sessions!.markRefreshed(sessionId, outcome.refreshToken);
+    sessions!.markRefreshed(sessionId, outcome.refreshToken, outcome.idToken);
     return updated;
   }
 }
