@@ -194,6 +194,29 @@ test("a replayed tool exchange and tools are sent in chat-completion shape; othe
   ]);
 });
 
+test("a call's extra_content (Gemini's thought signature) is kept as provider data and sent back with that call", async () => {
+  const sig = { google: { thought_signature: "c2ln" } };
+  const answer = json({ model: "gemini-flash-latest", choices: [{ message: { content: null, tool_calls: [{ id: "call_1", type: "function", function: { name: "get_current_time", arguments: "{}" }, extra_content: sig }, { id: "call_2", type: "function", function: { name: "list_alerts", arguments: "{}" } }] }, finish_reason: "tool_calls" }] });
+  const end = await adapter(fakeFetch(answer)).generate(req());
+  assert.deepEqual(end.message.providerData, { adapter: "openai", value: { call_1: sig } });
+
+  const streamed = await drain(adapter(fakeFetch(sse([
+    delta({ tool_calls: [{ index: 0, id: "call_1", function: { name: "get_current_time", arguments: "" }, extra_content: sig }] }),
+    delta({ tool_calls: [{ index: 0, function: { arguments: "{}" } }] }, "tool_calls"),
+  ]))).stream(req()));
+  assert.deepEqual(streamed.end.message.providerData, { adapter: "openai", value: { call_1: sig } });
+
+  const f = fakeFetch(ok("It is ten."));
+  await adapter(f).generate(req({ messages: [{ role: "user", text: "time?" }, end.message, { role: "tool", callId: "call_1", name: "get_current_time", result: { time: "10:00" } }, { role: "tool", callId: "call_2", name: "list_alerts", result: { alerts: [] } }] }));
+  assert.deepEqual(f.sent[0].body.messages[1].tool_calls, [
+    { id: "call_1", type: "function", function: { name: "get_current_time", arguments: "{}" }, extra_content: sig },
+    { id: "call_2", type: "function", function: { name: "list_alerts", arguments: "{}" } },
+  ]);
+
+  const plain = await adapter(fakeFetch(json({ choices: [{ message: { content: null, tool_calls: [{ id: "c", type: "function", function: { name: "x", arguments: "{}" } }] }, finish_reason: "tool_calls" }] }))).generate(req());
+  assert.equal(plain.message.providerData, undefined, "servers without extras add no provider data");
+});
+
 test("generate: length and other finish reasons, a null content, and content_filter as blocked", async () => {
   const finish = (reason: string, content: string | null = "x") => json({ choices: [{ message: { content }, finish_reason: reason }] });
   const cut = await adapter(fakeFetch(finish("length"))).generate(req());

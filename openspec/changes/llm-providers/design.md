@@ -113,6 +113,10 @@ ALTER TABLE agent_runs ADD COLUMN tokens_estimated INTEGER NOT NULL DEFAULT 0;
 
 `OpenAICompatibleAdapter` resolves the key once per call, and passes that value to `redact`, instead of reading it again. A key rotated during a call is still scrubbed from that call's errors. This settles the point left open by `llm-adapters`.
 
+### 9. A tool call's `extra_content` goes back with it
+
+Some OpenAI-compatible servers attach data to a tool call that they want back on the next request. Gemini's endpoint, for example, sends a thought signature as `extra_content.google.thought_signature` and refuses the next request without it. `OpenAICompatibleAdapter` keeps each call's `extra_content` as its own provider data (`adapter: "openai"`, by call id), and puts it back on that call when it builds the next request. Servers that send no such field, like Ollama and vLLM, get the same requests as before. This is within the `llm-adapters` rule that provider data belongs to the adapter that made it. Found in the 6.3 check.
+
 ## Risks / Trade-offs
 
 - [OpenAI's newest models reject `max_tokens`] → Out of scope; the brain and agents target local servers. A per-model `options` column can come later. The model test will show the 400 at once.
