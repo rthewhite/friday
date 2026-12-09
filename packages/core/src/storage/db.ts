@@ -20,6 +20,45 @@ const SEARCH_BODY = (e: string) => `CASE WHEN ${e}.kind = 'tool' THEN COALESCE($
 
 export const migrations: Migration[] = [
   {
+    version: 16,
+    name: "llm providers",
+    // Text-model providers (OpenAI-compatible servers; Gemini is built in and has no row), the models on them, and
+    // which model each role (`role:<role>`) and module tier (`module:<id>:<tier>`) uses. A provider's API key is
+    // AES-256-GCM with the master key (AAD llm:<id> / apiKey). Models name their provider without a foreign key,
+    // because `gemini` is not a row; the store checks it. An agent may name its own model, and a run records whether
+    // its token counts were estimated (a server that reports no usage).
+    sql: `
+      CREATE TABLE llm_providers (
+        id TEXT PRIMARY KEY,
+        label TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        base_url TEXT NOT NULL,
+        api_key BLOB,
+        api_key_iv BLOB,
+        api_key_tag BLOB,
+        concurrency INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE llm_models (
+        id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL,
+        name TEXT NOT NULL,
+        label TEXT NOT NULL,
+        everyone INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX llm_models_provider ON llm_models (provider);
+      CREATE TABLE llm_assignments (
+        slot TEXT PRIMARY KEY,
+        model TEXT NOT NULL
+      );
+      ALTER TABLE agents ADD COLUMN model TEXT;
+      ALTER TABLE agent_runs ADD COLUMN tokens_estimated INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
+  {
     version: 15,
     name: "session id token",
     // The latest ID token the provider issued for a session, sealed like the refresh token (AAD scope `auth`, key
