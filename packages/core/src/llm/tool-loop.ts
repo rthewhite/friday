@@ -8,7 +8,8 @@
  */
 import { LlmError, type FunctionDeclaration } from "@friday/sdk";
 import type { LlmService } from "./service.js";
-import type { ChatMessage, FinishReason, ModelEnd } from "./types.js";
+import type { CallEnd } from "./service.js";
+import type { ChatMessage, FinishReason } from "./types.js";
 
 export interface LoopCall {
   /** Numbers the loop's calls from 1, so a result can be matched to its call whatever order they settle in. */
@@ -28,6 +29,8 @@ export interface LoopState {
   tokens: number;
   /** Whether any text was streamed. */
   streamed: boolean;
+  /** Set once any model call's usage was estimated (a provider that reports none). */
+  estimated?: true;
 }
 
 /** Why a caller stopped the loop. */
@@ -90,7 +93,7 @@ export async function runToolLoop(o: ToolLoopOptions): Promise<{ outcome: LoopOu
 
     const calls: LoopCall[] = [];
     let text = "";
-    let end: ModelEnd;
+    let end: CallEnd;
     try {
       end = await around(() =>
         o.llm.streamCall(o.owner, { model: o.model, system: o.system, messages: o.messages, tools: o.tools, thoughts: o.thoughts, signal: o.signal }, (c) => {
@@ -111,6 +114,7 @@ export async function runToolLoop(o: ToolLoopOptions): Promise<{ outcome: LoopOu
       return finish({ kind: "failed", error: e instanceof LlmError ? e : new LlmError("unavailable", e instanceof Error ? e.message : String(e)) });
     }
     state.tokens += end.usage.inputTokens + end.usage.outputTokens;
+    if (end.estimated) state.estimated = true;
 
     if (!calls.length) {
       // Blocked answers already rejected in streamCall; anything else but `stop` is an unfinished answer.

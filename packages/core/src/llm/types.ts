@@ -73,7 +73,13 @@ export interface ModelEnd {
   providerReason?: string;
   /** The model version that answered, as reported by the provider (else the requested model). */
   model: string;
-  usage: Required<LlmUsage>;
+  /**
+   * The token usage. An adapter sets it only when the provider reported it; LlmService fills in an estimate otherwise
+   * (`estimated`), so callers of LlmService always get usage.
+   */
+  usage?: Required<LlmUsage>;
+  /** Set when `usage` is LlmService's estimate (one token per four characters), not the provider's count. */
+  estimated?: true;
   /** The model's turn, to send back as it is within the same chat turn or agent run. */
   message: AssistantMessage;
 }

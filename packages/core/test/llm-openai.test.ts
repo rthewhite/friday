@@ -197,7 +197,7 @@ test("a replayed tool exchange and tools are sent in chat-completion shape; othe
 test("generate: length and other finish reasons, a null content, and content_filter as blocked", async () => {
   const finish = (reason: string, content: string | null = "x") => json({ choices: [{ message: { content }, finish_reason: reason }] });
   const cut = await adapter(fakeFetch(finish("length"))).generate(req());
-  assert.deepEqual([cut.finish, cut.providerReason, cut.model, cut.usage.inputTokens], ["length", "length", "qwen3:14b", 0]);
+  assert.deepEqual([cut.finish, cut.providerReason, cut.model, cut.usage], ["length", "length", "qwen3:14b", undefined]);
   assert.deepEqual([(await adapter(fakeFetch(finish("weird"))).generate(req())).finish], ["other"]);
   assert.equal((await adapter(fakeFetch(finish("stop", null))).generate(req())).message.text, "");
   await assert.rejects(adapter(fakeFetch(finish("content_filter"))).generate(req()), (e) => e instanceof LlmError && e.kind === "blocked" && e.reason === "content_filter");
@@ -256,9 +256,12 @@ test("unreadable tool arguments: no calls, and the call ends with malformed_call
   assert.equal(end.message.toolCalls, undefined);
 });
 
-test("no usage reported: the call ends with 0 input and 0 output tokens", async () => {
+test("no usage reported: the adapter leaves usage out, for LlmService to estimate", async () => {
   const { end } = await drain(adapter(fakeFetch(sse([delta({ content: "hi" }, "stop")]))).stream(req()));
-  assert.deepEqual(end.usage, { inputTokens: 0, outputTokens: 0, thoughtTokens: 0 });
+  assert.equal(end.usage, undefined);
+  assert.equal(end.estimated, undefined);
+  const g = await adapter(fakeFetch(json({ choices: [{ message: { content: "hi" }, finish_reason: "stop" }] }))).generate(req());
+  assert.equal(g.usage, undefined);
 });
 
 test("reasoning output ignored: only the answer text is yielded and kept", async () => {

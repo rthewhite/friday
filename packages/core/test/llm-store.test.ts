@@ -1,21 +1,8 @@
 /** LlmStore (llm-providers): providers with encrypted keys, models, assignments. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
-import { DatabaseSync } from "node:sqlite";
-import { migrate, migrations } from "../src/storage/db.js";
 import { LlmExists, LlmInputError, LlmInUse, LlmNotFound, LlmStore, LlmStoreDisabled } from "../src/llm/store.js";
-
-const quiet = { log() {} };
-
-export function llmStore(opts: { masterKey?: Buffer | null; geminiConcurrency?: number } = {}) {
-  const db = new DatabaseSync(":memory:");
-  migrate(db, migrations, quiet);
-  const masterKey = opts.masterKey === null ? undefined : (opts.masterKey ?? randomBytes(32));
-  let t = Date.parse("2026-12-09T10:00:00Z");
-  const store = new LlmStore(db, masterKey, { geminiConcurrency: opts.geminiConcurrency ?? 2, now: () => new Date((t += 1000)) });
-  return { db, store };
-}
+import { llmStore } from "./llm-fixture.js";
 
 const gpuBox = { id: "gpu-box", label: "GPU box", baseUrl: "http://192.168.1.90:11434/v1", concurrency: 1 };
 
