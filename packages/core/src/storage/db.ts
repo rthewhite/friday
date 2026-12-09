@@ -20,6 +20,17 @@ const SEARCH_BODY = (e: string) => `CASE WHEN ${e}.kind = 'tool' THEN COALESCE($
 
 export const migrations: Migration[] = [
   {
+    version: 15,
+    name: "session id token",
+    // The latest ID token the provider issued for a session, sealed like the refresh token (AAD `auth:session` /
+    // `id_token`), for the `id_token_hint` of the provider's end-session URL. Null for sessions from before.
+    sql: `
+      ALTER TABLE sessions ADD COLUMN id_token_ct BLOB;
+      ALTER TABLE sessions ADD COLUMN id_token_iv BLOB;
+      ALTER TABLE sessions ADD COLUMN id_token_tag BLOB;
+    `,
+  },
+  {
     version: 14,
     name: "module access",
     // Who may use a module, keyed by the owner tag its tools are registered with (`sonos`, `mcp:home`, `remote:sim`).

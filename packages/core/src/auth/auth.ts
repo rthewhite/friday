@@ -21,7 +21,7 @@ export interface IdentityClaims {
 }
 
 export type RefreshOutcome =
-  | { ok: true; claims: IdentityClaims; refreshToken?: string }
+  | { ok: true; claims: IdentityClaims; refreshToken?: string; idToken?: string }
   /**
    * `refused`: the provider said no (revoked, deactivated). `unreachable`: try again later; `refreshToken` is set when
    * the token endpoint already rotated it before a later step (userinfo) failed, and must be kept.

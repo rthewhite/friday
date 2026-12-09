@@ -1,7 +1,8 @@
 /**
  * Browser sessions in friday.db. The cookie carries a random 256-bit token; only its SHA-256 is stored. The
  * provider's refresh token is sealed with the master key (AAD `auth:session` / `refresh_token`) and used to refresh
- * the session's claims once they are a day old. A session ends after 30 days without use.
+ * the session's claims once they are a day old. The latest ID token is sealed too (AAD `auth:session` / `id_token`),
+ * for the hint of the provider's end-session URL. A session ends after 30 days without use.
  */
 import { createHash, randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
@@ -16,6 +17,7 @@ const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 const SEAL_SCOPE = "auth";
 const SEAL_KEY = "session/refresh_token";
+const ID_TOKEN_SEAL_KEY = "session/id_token";
 
 export interface Session {
   /** SHA-256 of the cookie token; the session's id inside Friday. */
@@ -59,17 +61,18 @@ export class SessionStore {
   }
 
   /** Start a session for `userId`; returns the cookie token, which is not kept. */
-  create(userId: string, refreshToken?: string): string {
+  create(userId: string, refreshToken?: string, idToken?: string): string {
     this.purgeIdle();
     const token = randomBytes(32).toString("base64url");
     const at = this.now().toISOString();
     const sealed = this.seal(refreshToken);
+    const id = this.seal(idToken, ID_TOKEN_SEAL_KEY);
     this.db
       .prepare(
-        `INSERT INTO sessions (token_hash, user_id, refresh_token_ct, refresh_token_iv, refresh_token_tag, created_at, last_used_at, refreshed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO sessions (token_hash, user_id, refresh_token_ct, refresh_token_iv, refresh_token_tag, id_token_ct, id_token_iv, id_token_tag, created_at, last_used_at, refreshed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(hashToken(token), userId, sealed?.ciphertext ?? null, sealed?.iv ?? null, sealed?.tag ?? null, at, at, at);
+      .run(hashToken(token), userId, sealed?.ciphertext ?? null, sealed?.iv ?? null, sealed?.tag ?? null, id?.ciphertext ?? null, id?.iv ?? null, id?.tag ?? null, at, at, at);
     return token;
   }
 
@@ -104,19 +107,12 @@ export class SessionStore {
 
   /** The session's refresh token; undefined when none was given or it can no longer be read. */
   refreshToken(id: string): string | undefined {
-    const row = this.db.prepare("SELECT refresh_token_ct, refresh_token_iv, refresh_token_tag FROM sessions WHERE token_hash = ?").get(id) as
-      | { refresh_token_ct: Uint8Array | null; refresh_token_iv: Uint8Array | null; refresh_token_tag: Uint8Array | null }
-      | undefined;
-    if (!row?.refresh_token_ct || !row.refresh_token_iv || !row.refresh_token_tag || !this.masterKey) return undefined;
-    try {
-      return decrypt(this.masterKey, SEAL_SCOPE, SEAL_KEY, {
-        ciphertext: Buffer.from(row.refresh_token_ct),
-        iv: Buffer.from(row.refresh_token_iv),
-        tag: Buffer.from(row.refresh_token_tag),
-      });
-    } catch {
-      return undefined;
-    }
+    return this.unseal(id, "refresh_token", SEAL_KEY);
+  }
+
+  /** The latest ID token the provider issued for the session; undefined when there is none or it can't be read. */
+  idToken(id: string): string | undefined {
+    return this.unseal(id, "id_token", ID_TOKEN_SEAL_KEY);
   }
 
   /** Keep a rotated refresh token without counting the claims as refreshed (a later step of the refresh failed). */
@@ -127,17 +123,16 @@ export class SessionStore {
       .run(sealed?.ciphertext ?? null, sealed?.iv ?? null, sealed?.tag ?? null, id);
   }
 
-  /** Record a successful claim refresh; a rotated refresh token replaces the stored one. */
-  markRefreshed(id: string, refreshToken?: string): void {
-    const at = this.now().toISOString();
-    if (refreshToken === undefined) {
-      this.db.prepare("UPDATE sessions SET refreshed_at = ? WHERE token_hash = ?").run(at, id);
-      return;
+  /** Record a successful claim refresh; a rotated refresh token or a new ID token replaces the stored one. */
+  markRefreshed(id: string, refreshToken?: string, idToken?: string): void {
+    this.db.prepare("UPDATE sessions SET refreshed_at = ? WHERE token_hash = ?").run(this.now().toISOString(), id);
+    if (refreshToken !== undefined) this.replaceRefreshToken(id, refreshToken);
+    if (idToken !== undefined) {
+      const sealed = this.seal(idToken, ID_TOKEN_SEAL_KEY);
+      this.db
+        .prepare("UPDATE sessions SET id_token_ct = ?, id_token_iv = ?, id_token_tag = ? WHERE token_hash = ?")
+        .run(sealed?.ciphertext ?? null, sealed?.iv ?? null, sealed?.tag ?? null, id);
     }
-    const sealed = this.seal(refreshToken);
-    this.db
-      .prepare("UPDATE sessions SET refreshed_at = ?, refresh_token_ct = ?, refresh_token_iv = ?, refresh_token_tag = ? WHERE token_hash = ?")
-      .run(at, sealed?.ciphertext ?? null, sealed?.iv ?? null, sealed?.tag ?? null, id);
   }
 
   /** Called with the ids of sessions that ended (logout, idle, refused refresh, a disabled user), to close what they opened. */
@@ -174,7 +169,20 @@ export class SessionStore {
     }
   }
 
-  private seal(value: string | undefined) {
-    return value && this.masterKey ? encrypt(this.masterKey, SEAL_SCOPE, SEAL_KEY, value) : undefined;
+  private seal(value: string | undefined, key = SEAL_KEY) {
+    return value && this.masterKey ? encrypt(this.masterKey, SEAL_SCOPE, key, value) : undefined;
+  }
+
+  /** A sealed column group (`<column>_ct`, `_iv`, `_tag`) of a session, opened; undefined when absent or unreadable. */
+  private unseal(id: string, column: "refresh_token" | "id_token", key: string): string | undefined {
+    const row = this.db.prepare(`SELECT ${column}_ct AS ct, ${column}_iv AS iv, ${column}_tag AS tag FROM sessions WHERE token_hash = ?`).get(id) as
+      | { ct: Uint8Array | null; iv: Uint8Array | null; tag: Uint8Array | null }
+      | undefined;
+    if (!row?.ct || !row.iv || !row.tag || !this.masterKey) return undefined;
+    try {
+      return decrypt(this.masterKey, SEAL_SCOPE, key, { ciphertext: Buffer.from(row.ct), iv: Buffer.from(row.iv), tag: Buffer.from(row.tag) });
+    } catch {
+      return undefined;
+    }
   }
 }

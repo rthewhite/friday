@@ -24,10 +24,38 @@ test("the fake provider and the OIDC client complete one code exchange", async (
     const r = await client.finish(code, start.codeVerifier, start.nonce);
     assert.deepEqual(r.claims, { issuer: p.issuer, subject: "sub-owner", email: "owner@example.org", name: "Owner", preferredUsername: undefined, groups: ["friday-admins"] });
     assert.ok(r.refreshToken);
+    assert.equal(r.idToken, p.idTokens.at(-1), "the raw ID token comes back");
     assert.equal(await client.endSessionUrl(), `${p.issuer}end-session/`);
+    const refreshed = await client.refresh(r.refreshToken!, "sub-owner");
+    assert.ok(refreshed.ok);
+    assert.equal(refreshed.idToken, p.idTokens.at(-1), "a refresh returns the new ID token");
+    assert.notEqual(refreshed.idToken, r.idToken);
   } finally {
     await p.close();
   }
+});
+
+test("the end-session URL carries the ID token hint, keeps the endpoint's query, and needs an http(s) endpoint", async () => {
+  const settings = (p: { issuer: string; clientId: string; clientSecret: string }) => ({ issuer: p.issuer, clientId: p.clientId, clientSecret: p.clientSecret, userGroup: "u", adminGroup: "a" });
+  const url = async (endpoint: string | null | undefined, hint?: string) => {
+    const p = await startFakeProvider();
+    p.endSessionEndpoint = endpoint;
+    try {
+      return { issuer: p.issuer, url: await new OidcClient(settings(p), () => "http://127.0.0.1:1/auth/callback").endSessionUrl(hint) };
+    } finally {
+      await p.close();
+    }
+  };
+  const hinted = await url(undefined, "eyJ.a+b/c=.sig");
+  assert.equal(hinted.url, `${hinted.issuer}end-session/?id_token_hint=eyJ.a%2Bb%2Fc%3D.sig`);
+  assert.equal(new URL(hinted.url!).searchParams.get("id_token_hint"), "eyJ.a+b/c=.sig");
+  const bare = await url(undefined);
+  assert.equal(bare.url, `${bare.issuer}end-session/`);
+  const tenant = await url("https://idp.example/logout?tenant=home", "eyJ");
+  assert.equal(tenant.url, "https://idp.example/logout?tenant=home&id_token_hint=eyJ");
+  assert.equal((await url(null, "eyJ")).url, undefined, "no endpoint advertised");
+  assert.equal((await url("javascript:alert(1)", "eyJ")).url, undefined, "not http(s)");
+  assert.equal((await url("not a url", "eyJ")).url, undefined, "not a URL");
 });
 
 test("login redirects to the provider with PKCE, state, nonce, the scopes and the redirect URI, in a 10-minute cookie", async () => {

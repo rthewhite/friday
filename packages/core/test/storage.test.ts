@@ -299,3 +299,18 @@ test("a version-13 database gains the empty module access tables and keeps its d
   assert.deepEqual({ ...db.prepare("SELECT COUNT(*) AS n FROM module_access_users").get() }, { n: 0 }, "chosen users go with their setting");
   db.close();
 });
+
+test("a version-14 database's sessions gain empty ID token columns and keep their refresh tokens", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "friday-db-"));
+  const old = new DatabaseSync(join(dir, "friday.db"));
+  migrate(old, migrations.filter((m) => m.version <= 14), quiet);
+  old.exec("INSERT INTO users (id, issuer, subject, email, name, role, first_login_at, last_login_at) VALUES ('u1', 'i', 's', NULL, 'U', 'member', 't', 't')");
+  old.exec("INSERT INTO sessions (token_hash, user_id, refresh_token_ct, refresh_token_iv, refresh_token_tag, created_at, last_used_at, refreshed_at) VALUES ('h', 'u1', x'01', x'02', x'03', 't', 't', 't')");
+  old.close();
+
+  const db = openDatabase(dir, "friday.db", quiet);
+  assert.equal(schemaVersion(db), Math.max(...migrations.map((m) => m.version)));
+  const row = { ...db.prepare("SELECT refresh_token_ct, id_token_ct, id_token_iv, id_token_tag FROM sessions WHERE token_hash = 'h'").get() };
+  assert.deepEqual(row, { refresh_token_ct: new Uint8Array([1]), id_token_ct: null, id_token_iv: null, id_token_tag: null });
+  db.close();
+});
