@@ -15,6 +15,15 @@ export interface Me {
   owner: boolean;
   /** False in dev mode: the local machine is the dev user and there is no login or logout. */
   authEnabled: boolean;
+  /** The login provider's name (FRIDAY_AUTH_PROVIDER_NAME), or null: then the portal names none. */
+  authProvider: string | null;
+}
+
+/** How the portal speaks of the login provider: by its configured name, or as "your login provider". */
+export function providerWording(name: string | null | undefined) {
+  return name
+    ? { stillLoggedIn: `Your ${name} login is still active`, logOut: `Log out of ${name}`, logOutToo: `log out of ${name} too`, groupsAt: `in ${name}` }
+    : { stillLoggedIn: "You are still logged in at your login provider", logOut: "Log out at your login provider", logOutToo: "log out there too", groupsAt: "at your login provider" };
 }
 
 export const loginUrl = (returnTo: string): string => `/auth/login?return_to=${encodeURIComponent(returnTo)}`;

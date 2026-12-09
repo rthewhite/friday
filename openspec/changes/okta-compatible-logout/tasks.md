@@ -21,9 +21,9 @@
 
 ## 4. Portal wording
 
-- [ ] 4.1 Add `authProvider: string | null` to `Me` (`packages/portal/src/lib/auth.ts`), and have `useSession.logout()` put it in `loggedOut` before clearing `me`. Verify in `packages/portal/test/auth.test.ts` that `loggedOut` holds the end-session URL and the provider name.
-- [ ] 4.2 Make `LoggedOut.vue` name the provider ("Your Okta login is still active", `Log out of Okta`) or speak of "your login provider" when it is null, and show the provider link only with an end-session URL. Verify with a component test that covers named, unnamed and no-URL.
-- [ ] 4.3 Make the help text on `UsersPage.vue` name `me.authProvider`, or "your login provider". Verify with a component test, or a case in `packages/portal/test/users.test.ts`, and with `grep -rn Authentik packages/portal/src` finding nothing.
+- [x] 4.1 Add `authProvider: string | null` to `Me` (`packages/portal/src/lib/auth.ts`), and have `useSession.logout()` put it in `loggedOut` before clearing `me`. Verify in `packages/portal/test/auth.test.ts` that `loggedOut` holds the end-session URL and the provider name.
+- [x] 4.2 Make `LoggedOut.vue` name the provider ("Your Okta login is still active", `Log out of Okta`) or speak of "your login provider" when it is null, and show the provider link only with an end-session URL. Verify with a component test that covers named, unnamed and no-URL.
+- [x] 4.3 Make the help text on `UsersPage.vue` name `me.authProvider`, or "your login provider". Verify with a component test, or a case in `packages/portal/test/users.test.ts`, and with `grep -rn Authentik packages/portal/src` finding nothing.
 
 ## 5. Docs and deploy
 

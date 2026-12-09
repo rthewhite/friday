@@ -121,7 +121,7 @@ describe("ModulesPage", () => {
 
 describe("ModuleGate for a disabled module", () => {
   async function gate(role: "admin" | "member") {
-    me.value = { id: "u", name: "U", email: null, role, owner: false, authEnabled: true };
+    me.value = { id: "u", name: "U", email: null, role, owner: false, authEnabled: true, authProvider: null };
     api.impl = fakeApi({}).api;
     await refreshModules(); // the list is shared; earlier tests left their switches in it
     const router = await routerAt("/m/media");
@@ -274,7 +274,7 @@ describe("ModuleGate for a module the user may not use", () => {
   afterEach(() => { me.value = undefined; });
 
   it("tells a member it isn't available to them, without saying who may use it", async () => {
-    me.value = { id: "u2", name: "Sanne", email: null, role: "member", owner: false, authEnabled: true };
+    me.value = { id: "u2", name: "Sanne", email: null, role: "member", owner: false, authEnabled: true, authProvider: null };
     modules = listing().filter((m) => m.id !== "media"); // members aren't sent the modules they may not use
     api.impl = fakeApi({}).api;
     await refreshModules();
