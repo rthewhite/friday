@@ -67,6 +67,8 @@ ALTER TABLE agent_runs ADD COLUMN tokens_estimated INTEGER NOT NULL DEFAULT 0;
 - `streamCall(owner, req)` takes `req.target` instead of `req.model`. Chat and agents resolve once per turn or run (spec: a call stays on its model).
 - The log names a non-Gemini model as `<provider>/<model>`, so Gemini log lines are unchanged.
 - The agents' `Semaphore(1)` gate stays in `AgentRuntime` and wraps the call before the provider slot, as today.
+- `LlmService` still accepts a single `model` with tier names (`SingleModel`) next to `{ pool, resolve }`. It becomes a pool of one on the built-in provider, so hosts and tests without stored providers keep working unchanged.
+- `Semaphore` moves to `llm/semaphore.ts`, re-exported from `service.ts`, because the pool and the service both need it and the service imports the pool's type.
 
 *Alternative:* one `LlmService` per provider. Rejected, because the retry, logging and validation code would be shared awkwardly, and modules would need to know which service to call.
 
@@ -96,6 +98,7 @@ ALTER TABLE agent_runs ADD COLUMN tokens_estimated INTEGER NOT NULL DEFAULT 0;
   - `modules`: `[{ module, tier, model }]`;
   - `moduleIds`: the loaded in-process modules, for the page's picker.
 - Model test: `LlmService.test(target)` sends the prompt "Reply with the single word OK." with `maxOutputTokens: 16`, logged under owner `models:test`. It answers `{ ok: true, model, durationMs, usage, estimated }` or `{ ok: false, kind, message }`.
+- `POST /api/llm/roles/:role/test` tests what a role resolves to now, assigned or the environment's default. That covers the spec's "or the built-in default", since a default has no stored model to name.
 
 ### 7. Portal
 
