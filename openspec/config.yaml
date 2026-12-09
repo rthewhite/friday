@@ -32,22 +32,38 @@ context: |
   `around` for a gate) is packages/core/src/llm/tool-loop.ts, shared with agents. Text models (llm-adapters): chat,
   agents and ctx.llm speak only core's provider-neutral types (llm/types.ts: ChatMessage user|assistant|tool with tool
   call ids, ChatRequest with the SDK's FunctionDeclaration, StreamChunk text|thought|call, ModelEnd with neutral finish
-  stop|length|malformed_call|other and the assistant message to send back); LlmService serves a ChatModel (queue,
-  retries, timeouts, validation, log) and retries on the adapters' ProviderError (rate_limited with waitMs/quota/daily,
-  transient, invalid_request, failed); blocks are BlockedError (an LlmError carrying usage for the log). The only
-  adapter in use is GeminiAdapter (llm/gemini.ts: merges adjacent turns like before, keeps the turn's parts with their
-  thought signatures as provider data, maps RetryInfo/QuotaFailure and safety reasons); @google/genai is imported only
-  there and in session.ts (voice). Golden fixtures (test/fixtures/gemini-golden) pin the Gemini requests.
-  OpenAICompatibleAdapter (llm/openai.ts; { baseUrl, apiKey value|fn per call, fetch }) is built and tested but not
-  selectable yet (llm-providers wires it): POST <base>/chat/completions over fetch (no openai package, redirect
-  "error", bearer only with a key), SDK Schema converted to JSON Schema, response_format json_schema strict false,
-  max_tokens, stream with include_usage (missing usage = 0), tool_calls gathered by index and yielded at the end
-  (unreadable arguments = no calls + malformed_call), content_filter blocked, reasoning output ignored, 429
-  retry-after-ms/Retry-After, key redacted from errors. Agents (packages/core/src/agents/, migration 9: agents,
-  agent_runs, agent_actions): definitions validated by parseAgent (definition.ts; names tools/runs/actions/new
-  reserved), tool entries `{ pattern (* glob), mode auto|approve }` resolved against declarations("agent") with
-  approve winning (resolveTools), budgets maxToolCalls/maxTokens/maxMinutes. AgentRuntime (runtime.ts) runs one run
-  per agent on FRIDAY_TEXT_MODEL behind a Semaphore(1) gate (agents hold at most one LLM slot), prompt agentPrompt()
+  stop|length|malformed_call|other and the assistant message to send back; `usage` only when the provider reported it);
+  LlmService (queue, retries, timeouts, validation, log) retries on the adapters' ProviderError (rate_limited with
+  waitMs/quota/daily, transient, invalid_request, failed); blocks are BlockedError (an LlmError carrying usage for the
+  log). GeminiAdapter (llm/gemini.ts: merges adjacent turns like before, keeps the turn's parts with their thought
+  signatures as provider data, maps RetryInfo/QuotaFailure and safety reasons); @google/genai is imported only there
+  and in session.ts (voice). Golden fixtures (test/fixtures/gemini-golden) pin the Gemini requests.
+  OpenAICompatibleAdapter (llm/openai.ts; { baseUrl, apiKey value|fn, fetch }; key resolved once per call and
+  redacted from that call's errors): POST <base>/chat/completions over fetch (no openai package, redirect "error",
+  bearer only with a key), SDK Schema converted to JSON Schema, response_format json_schema strict false, max_tokens,
+  stream with include_usage, tool_calls gathered by index (array position without one) and yielded at the end
+  (unreadable arguments = no calls + malformed_call, or length when cut off), content_filter blocked, reasoning output
+  ignored, 429 retry-after-ms/Retry-After. Providers (llm-providers, migration 15: llm_providers, llm_models,
+  llm_assignments slot role:<role> | module:<id>:<tier>, agents.model, agent_runs.tokens_estimated): LlmStore
+  (llm/store.ts; admin-managed, cached and dropped on every write; provider api_key AES-GCM AAD llm:<id>/apiKey,
+  listed as hasKey only; built-in `gemini` provider has no row, uses GEMINI_API_KEY and FRIDAY_LLM_CONCURRENCY, can't
+  change; models on a provider with `everyone` for members; removal refused while used by a role, a module tier or an
+  agent). ModelResolver (llm/resolver.ts; Target { provider, model, modelId?, label }): tier = the module's own, else
+  the role assignment, else env (fast: FRIDAY_TEXT_MODEL_FAST if set, else as standard); chat = assignment, else
+  FRIDAY_CHAT_MODEL, else FRIDAY_TEXT_MODEL; agent = its own model, else assignment, else FRIDAY_TEXT_MODEL; a named
+  model that no longer exists is unavailable, never a fallback. ProviderPool (llm/pool.ts): one adapter and one
+  Semaphore per provider, rebuilt when the provider's updatedAt changes. LlmService { pool, resolve } (or a single
+  model for tests) resolves ctx.llm per call (forOwner(id) = that module's assignment), takes streamCall's
+  req.target (chat and agents resolve once per turn or run), logs `<provider>/<model>` for stored providers, estimates
+  missing usage at ceil(chars/4) of system+messages+tools and answer (`estimated`, `in=~N` in the log), and
+  test(target) runs one short call (owner models:test). `/api/llm` (llm/routes.ts, admin area): providers, models,
+  models/:id/test, roles/:role/test, assignments (GET with each role's env default and the loaded module ids; PUT
+  replaces). Agents (packages/core/src/agents/, migration 9: agents,
+  agent_runs, agent_actions): definitions validated by parseAgent (definition.ts; names tools/runs/actions/models/new
+  reserved; optional `model`, checked by checkAgentModel (models.ts) on create, update and run start: admins any
+  stored model, members only `everyone` ones), tool entries `{ pattern (* glob), mode auto|approve }` resolved against declarations("agent") with
+  approve winning (resolveTools), budgets maxToolCalls/maxTokens/maxMinutes (estimated tokens count, run.tokensEstimated). AgentRuntime (runtime.ts) runs one run
+  per agent on its resolved model behind a Semaphore(1) gate (agents hold at most one LLM slot), prompt agentPrompt()
   in config.ts plus the instructions, no module context, first message the request or "Start your run now.", tool
   calls with channel agent (FRIDAY_AGENT_TOOL_TIMEOUT_MS), recorded as an `agent` conversation; approve calls are
   parked as exact calls (agent_actions) and executed once on approval (pending -> approving -> executed|failed,
@@ -58,8 +74,9 @@ context: |
   AgentStore.create(def, createdBy), list(createdBy), getOwn(name, userId); every run (schedule, portal, run_agent,
   approved actions) acts as the creator (AgentRuntime.start resolves createdBy; tools resolved for the creator); the
   routes answer 404 for anyone else's agent, run or action, a taken name 409 "the name ... is already in use", and
-  POST /api/jobs/core/agent-<name>/run 403 for anyone but the creator. /api/agents (routes.ts) and the portal's
-  /agents page (AgentsPage.vue, AgentEditor.vue). Calendar
+  POST /api/jobs/core/agent-<name>/run 403 for anyone but the creator. /api/agents (routes.ts; GET /api/agents/models
+  lists the models the requester may pick plus the default) and the portal's /agents page (AgentsPage.vue,
+  AgentEditor.vue). Calendar
   changes made by agents have source agent and calendar_undo keeps voice/chat and agent changes apart; the brain's
   nightly extraction passes over agent conversations. Transports (WebSocket /ws/audio, raw PCM 16k in / 24k out) wrap the
   transport-agnostic GeminiSession; a ?device= connection gets only audio and interrupted/turn_complete/closed, the

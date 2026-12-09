@@ -7,7 +7,7 @@
 import type { IncomingHttpHeaders } from "node:http";
 
 /** Second segments under `/api/` that only admins may use, with everything below them. */
-const ADMIN_AREAS = new Set(["config", "mcp", "keys", "devices", "oauth", "jobs", "alerts", "users"]);
+const ADMIN_AREAS = new Set(["config", "mcp", "llm", "keys", "devices", "oauth", "jobs", "alerts", "users"]);
 
 const segments = (pathname: string) => pathname.split("/").filter(Boolean);
 

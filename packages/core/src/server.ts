@@ -29,7 +29,10 @@ import { createApp } from "./app.js";
 import { JobStore } from "./jobs/store.js";
 import { Scheduler } from "./jobs/scheduler.js";
 import { GeminiAdapter } from "./llm/gemini.js";
+import { ProviderPool } from "./llm/pool.js";
+import { envModels, ModelResolver } from "./llm/resolver.js";
 import { LlmService } from "./llm/service.js";
+import { LlmStore } from "./llm/store.js";
 import { ChatEngine } from "./chat/engine.js";
 import { createPromptContext, systemPrompt } from "./prompt-context.js";
 import { AgentRunStore, AgentStore } from "./agents/store.js";
@@ -118,10 +121,15 @@ const access = new ModuleAccessStore(db, (id) => users.isOwner(id));
 registry.setAccessCheck((owner, tool, u) => access.allowsTool(owner, tool, u));
 const promptContext = createPromptContext();
 promptContext.setAccessCheck((owner, u) => access.allowsModule(owner, u));
+// Text models (llm-providers): providers, models and assignments that admins manage in the portal; each call goes to
+// its resolved model, with one adapter and one bound per provider. Unassigned roles keep the environment's models on
+// the built-in Gemini provider (GEMINI_API_KEY, FRIDAY_LLM_CONCURRENCY).
+const llmStore = new LlmStore(db, masterKey, { geminiConcurrency: settings.llmConcurrency });
+const modelResolver = new ModelResolver(llmStore, envModels(process.env));
+const providerPool = new ProviderPool({ store: llmStore, gemini: { model: new GeminiAdapter(geminiKey), concurrency: settings.llmConcurrency } });
 const llm = new LlmService({
-  model: new GeminiAdapter(geminiKey),
-  models: { standard: settings.textModel, fast: settings.textModelFast },
-  concurrency: settings.llmConcurrency,
+  pool: providerPool,
+  resolve: (slot) => modelResolver.resolve(slot),
   timeoutMs: settings.llmTimeoutMs,
   maxRetryWaitMs: settings.llmMaxRetryWaitMs,
 });
@@ -161,7 +169,8 @@ registerAlertTools(registry, {
 });
 await host.load(modules);
 await mcp.load();
-// Agents: runs over their own tools (FRIDAY_TEXT_MODEL, one LLM slot at a time), started by their job or run_agent.
+// Agents: runs over their own tools on their own model (else the agent assignment, else FRIDAY_TEXT_MODEL), one LLM
+// slot at a time, started by their job or run_agent.
 const agentStore = new AgentStore(db);
 const agentRuns = new AgentRunStore(db);
 const interruptedRuns = agentRuns.failInterrupted();
@@ -172,7 +181,9 @@ const agentRuntime = new AgentRuntime({
   registry,
   conversations,
   llm,
-  model: settings.textModel,
+  resolve: (slot) => modelResolver.resolve(slot),
+  models: llmStore,
+  roleOf: (id) => users.get(id)?.role,
   timezone: householdZone,
   toolTimeoutMs: settings.agentToolTimeoutMs,
   isActive: (id) => users.get(id)?.disabled === false,
@@ -202,13 +213,14 @@ const chat = new ChatEngine({
   store: conversations,
   registry,
   llm,
-  target: () => ({ provider: "gemini", model: settings.chatModel, label: settings.chatModel }),
+  target: () => modelResolver.resolve({ kind: "chat" }),
   system: (user) => systemPrompt(promptContext, "chat", undefined, user)(),
   toolTimeoutMs: settings.chatToolTimeoutMs,
 });
 
 const server = createServer(createApp({ registry, host, mcp, mcpStore, remote, access, webDir: settings.webDir, configStore, keys, devices, deviceSessions, deviceLinks, alerts, env: process.env, jobs, conversations, chat, onConfigChange: followTimezone(jobs),
-  agents: { agents: agentStore, runs: agentRuns, runtime: agentRuntime, registry, nextRun: (name) => jobs.nextRunAt(agentJob(name)) },
+  agents: { agents: agentStore, runs: agentRuns, runtime: agentRuntime, registry, nextRun: (name) => jobs.nextRunAt(agentJob(name)), models: llmStore, agentDefault: () => modelResolver.resolve({ kind: "agent" }) },
+  llm: { store: llmStore, resolver: modelResolver, test: (target) => llm.test(target), moduleIds: () => host.loaded().map((m) => m.id), keysEnabled: masterKey !== undefined },
   oauth: { store: oauthStore, requests: oauthRequests, flow: new OAuthFlow({ store: oauthStore, requests: oauthRequests }), publicUrl },
   auth: { auth: browserAuth, users, sessions, oidc, publicUrl: authPublicUrl, onDisabled: (id) => userConnections.closeUser(id) } }));
 attachAudioWs(server, { registry, conversations, geminiKey, promptContext, devices, deviceSessions, alerts, auth: browserAuth, userConnections, owner: modUsers.owner });

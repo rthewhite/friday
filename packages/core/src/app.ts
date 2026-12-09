@@ -10,6 +10,7 @@ import { remoteOwner, type RemoteEntry, type RemoteHost } from "./remote/host.js
 import { ACCESS_MODES, ALWAYS_OPEN, type AccessMode, type ModuleAccessStore } from "./storage/module-access.js";
 import { adaptRequest, adaptResponse, readBody, Router, sendJson } from "./router.js";
 import { mountAgentRoutes, type AgentsApi } from "./agents/routes.js";
+import { mountLlmRoutes, type LlmApi } from "./llm/routes.js";
 import { ConfigStoreDisabled, GLOBAL_SCOPE, type ConfigStore } from "./secrets/config-store.js";
 import { statusOf } from "./secrets/resolver.js";
 import type { SqliteKeyStore } from "./remote/key-store.js";
@@ -80,6 +81,8 @@ export interface AppDeps {
   chatHeartbeatMs?: number;
   /** Agents; without it `/api/agents` answers 503. */
   agents?: AgentsApi;
+  /** Text-model providers, models and assignments; without it `/api/llm` answers 503. */
+  llm?: LlmApi;
   /** Called after a configuration value is stored or deleted through the API. */
   onConfigChange?: (scope: string, key: string) => void;
   /** OAuth connections; without it `/api/oauth/connections` and the login answer 503. */
@@ -657,6 +660,7 @@ export function createApp(deps: AppDeps) {
   };
 
   mountAgentRoutes(router, deps.agents);
+  mountLlmRoutes(router, deps.llm);
   if (deps.auth?.oidc) addAuthRoutes(router, { ...deps.auth, oidc: deps.auth.oidc });
   if (deps.auth) addUserRoutes(router, deps.auth);
 
