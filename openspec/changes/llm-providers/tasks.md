@@ -37,6 +37,6 @@
 
 ## 6. Integration checks
 
-- [ ] 6.1 Run `pnpm -r build && pnpm -r typecheck && pnpm -r test`. Verify: all green.
-- [ ] 6.2 Run core's `test:live` against Gemini (`GEMINI_API_KEY` in `packages/core/.env`). Verify: the live tests pass, so the built-in path is unchanged.
+- [x] 6.1 Run `pnpm -r build && pnpm -r typecheck && pnpm -r test`. Verify: all green.
+- [x] 6.2 Run core's `test:live` against Gemini (`GEMINI_API_KEY` in `packages/core/.env`). Verify: the live tests pass, so the built-in path is unchanged.
 - [ ] 6.3 With `pnpm dev` on free ports and an OpenAI-compatible server (a local Ollama, or the GPU box; ask the user for its address if needed): add the provider and a model in the portal, `Test` it, assign the brain's `standard` tier to it, start a brain pass, create an agent on that model and run it, and check the `llm:` lines name `<provider>/<model>`, with `~` when estimated. Then stop that server and run the agent again. Verify: each step works, the last run fails `unavailable`, and no Gemini call appears for it. Stop the dev server.
