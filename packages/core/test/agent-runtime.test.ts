@@ -27,7 +27,7 @@ test("a scheduled check: the model sees its preamble, instructions and only its 
   assert.deepEqual([run.outcome, run.summary, run.toolCalls, run.tokens, run.error], ["ok", "Busy week: 14 meetings, Thursday is free.", 1, 2590, null]);
 
   const req = t.stream.requests[0];
-  assert.equal(req.model, "text-model");
+  assert.equal(req.target?.model, "text-model");
   assert.equal(req.thoughts, false);
   assert.deepEqual(req.tools!.map((d) => d.name), ["calendar_list_events"]);
   assert.match(req.system!, /^You are "weekly-review", an agent of Friday/);

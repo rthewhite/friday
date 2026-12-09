@@ -12,7 +12,7 @@ function loop(rounds: Round[], o: Partial<ToolLoopOptions> = {}) {
   const run = runToolLoop({
     llm: f.llm,
     owner: "agent:test",
-    model: "m",
+    target: { provider: "gemini", model: "m", label: "m" },
     system: "sys",
     messages,
     tools: [{ name: "a", description: "A." }, { name: "b", description: "B." }],

@@ -24,7 +24,7 @@ async function chat(b: ReturnType<Awaited<ReturnType<typeof startAuthApp>>["brow
 test("chat threads are their sender's: each user lists only their own, and others get 404 on read, delete and continue", async () => {
   const app = await startAuthApp({
     deps: ({ registry, db }) => ({
-      chat: new ChatEngine({ store: new ConversationStore(db, { log: quiet }), registry, llm: answering, model: "m", system: () => "P", toolTimeoutMs: 1000, log: quiet }),
+      chat: new ChatEngine({ store: new ConversationStore(db, { log: quiet }), registry, llm: answering, target: () => ({ provider: "gemini", model: "m", label: "m" }), system: () => "P", toolTimeoutMs: 1000, log: quiet }),
       conversations: new ConversationStore(db, { log: quiet }),
     }),
   });
@@ -87,7 +87,7 @@ test("the Talk page records its conversation for the connection's user; a chat t
     await h.close();
   }
 
-  const engine = new ChatEngine({ store: s.store, registry: new ToolRegistry(quiet), llm: answering, model: "m", system: () => "P", toolTimeoutMs: 1000, log: quiet });
+  const engine = new ChatEngine({ store: s.store, registry: new ToolRegistry(quiet), llm: answering, target: () => ({ provider: "gemini", model: "m", label: "m" }), system: () => "P", toolTimeoutMs: 1000, log: quiet });
   const r = engine.begin({ text: "hi" });
   assert.ok(r.ok);
   await r.turn.run(() => {});

@@ -8,6 +8,7 @@
  */
 import { LlmError, type FunctionDeclaration } from "@friday/sdk";
 import type { LlmService } from "./service.js";
+import type { Target } from "./resolver.js";
 import type { CallEnd } from "./service.js";
 import type { ChatMessage, FinishReason } from "./types.js";
 
@@ -54,7 +55,8 @@ export interface ToolLoopOptions {
   llm: Pick<LlmService, "streamCall">;
   /** Usage-log owner of every model call (`chat`, `agent:<name>`). */
   owner: string;
-  model: string;
+  /** The model every call of this loop goes to, resolved once by the caller (a chat turn, an agent run). */
+  target: Target;
   system: string;
   /** History to send; the loop appends the model turns and tool results of this loop to it. */
   messages: ChatMessage[];
@@ -96,7 +98,7 @@ export async function runToolLoop(o: ToolLoopOptions): Promise<{ outcome: LoopOu
     let end: CallEnd;
     try {
       end = await around(() =>
-        o.llm.streamCall(o.owner, { model: o.model, system: o.system, messages: o.messages, tools: o.tools, thoughts: o.thoughts, signal: o.signal }, (c) => {
+        o.llm.streamCall(o.owner, { target: o.target, system: o.system, messages: o.messages, tools: o.tools, thoughts: o.thoughts, signal: o.signal }, (c) => {
           if (c.kind === "thought") return o.onThought?.(c.text);
           if (c.kind === "text") {
             state.streamed = true;

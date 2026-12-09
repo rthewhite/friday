@@ -32,7 +32,7 @@ test("a chat turn's tool calls and system prompt are for the user who sent the m
   const calls: ToolCallContext[] = [];
   registry.add("probe", { name: "who", description: "", handler: (_a, c) => (calls.push(c), {}) });
   const systems: unknown[] = [];
-  const engine = new ChatEngine({ store: s.store, registry, llm: llmCallingWho(), model: "m", system: (u) => (systems.push(u), "P"), toolTimeoutMs: 1000, log: quiet });
+  const engine = new ChatEngine({ store: s.store, registry, llm: llmCallingWho(), target: () => ({ provider: "gemini", model: "m", label: "m" }), system: (u) => (systems.push(u), "P"), toolTimeoutMs: 1000, log: quiet });
   const r = engine.begin({ text: "hi" }, { id: "u2", name: "Sanne", role: "member" } as never);
   assert.ok(r.ok);
   await r.turn.run(() => {});

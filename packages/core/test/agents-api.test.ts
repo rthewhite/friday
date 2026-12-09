@@ -11,9 +11,11 @@ import { McpSource } from "../src/tools/mcp.js";
 import { agentHarness, quiet } from "./agent-harness.js";
 import { FakeClock } from "./fake-clock.js";
 import { call, text, type Round } from "./fake-stream.js";
+import { llmStore } from "./llm-fixture.js";
+import type { AgentsApi } from "../src/agents/routes.js";
 import { devAuth, waitFor } from "./helpers.js";
 
-async function start(rounds: Round[] = [{ chunks: [text("Done.")] }], o: { agents?: boolean } = {}) {
+async function start(rounds: Round[] = [{ chunks: [text("Done.")] }], o: { agents?: boolean; models?: AgentsApi["models"]; agentDefault?: AgentsApi["agentDefault"] } = {}) {
   const t = agentHarness(rounds);
   t.tool("calendar_list_events");
   t.tool("github__create_pull_request", () => ({ url: "pr/7" }), ["agent"]);
@@ -24,6 +26,8 @@ async function start(rounds: Round[] = [{ chunks: [text("Done.")] }], o: { agent
   const agents = o.agents === false ? undefined : {
     agents: t.agents, runs: t.runs, runtime: t.runtime, registry: t.registry,
     nextRun: (name: string) => scheduler.nextRunAt(`core/agent-${name}`),
+    ...(o.models ? { models: o.models } : {}),
+    ...(o.agentDefault ? { agentDefault: o.agentDefault } : {}),
   };
   const host = new ModuleHost(t.registry, { env: {}, log: quiet });
   const server = createServer(createApp({ registry: t.registry, host, mcp: new McpSource(t.registry, undefined, { log: quiet }), webDir: "/nonexistent", conversations: t.conversations, jobs: scheduler, agents, auth: await devAuth(t.db) }));
@@ -183,6 +187,52 @@ test("Run now on the Jobs page: an agent's job starts for its creator only; anyo
     assert.equal((await s.req("POST", "/api/agents", review)).status, 201);
     assert.equal((await s.req("POST", "/api/jobs/core/agent-weekly-review/run")).status, 202);
     await waitFor(() => s.runs.list("weekly-review").length === 1);
+  } finally {
+    await s.close();
+  }
+});
+
+// --- llm-providers: an agent's own model ------------------------------------------------------------------
+
+function stored() {
+  const { store } = llmStore();
+  store.createProvider({ id: "gpu-box", label: "GPU box", baseUrl: "http://192.168.1.90:11434/v1" });
+  store.createModel({ id: "qwen-14b", provider: "gpu-box", name: "qwen3:14b", label: "Qwen 14B" });
+  store.createModel({ id: "small", provider: "gpu-box", name: "llama3.2:3b", label: "Llama 3B", everyone: true });
+  store.createModel({ id: "gemini-pro", provider: "gemini", name: "gemini-3.8-pro", label: "Gemini Pro" });
+  return store;
+}
+const agentDefault = () => ({ provider: "gemini", model: "gemini-flash-latest", label: "gemini-flash-latest" });
+
+test("models a member may pick: only those for everyone, plus the default; an admin sees every model", async () => {
+  const s = await start(undefined, { models: stored(), agentDefault });
+  try {
+    const admin = (await s.req("GET", "/api/agents/models")).json;
+    assert.deepEqual(admin.models.map((m: { id: string }) => m.id), ["gemini-pro", "qwen-14b", "small"]);
+    assert.deepEqual(admin.models[1], { id: "qwen-14b", label: "Qwen 14B", provider: "gpu-box", providerLabel: "GPU box" });
+    assert.deepEqual(admin.default, { label: "gemini-flash-latest", provider: "gemini", model: "gemini-flash-latest" });
+    s.db.exec("UPDATE users SET role = 'member' WHERE id = 'dev'");
+    const member = (await s.req("GET", "/api/agents/models")).json;
+    assert.deepEqual(member.models.map((m: { id: string }) => m.id), ["small"]);
+    assert.deepEqual(member.models[0].providerLabel, "GPU box");
+  } finally {
+    await s.close();
+  }
+});
+
+test("saving an agent checks its model against the saving user: an admin-only model is refused for a member", async () => {
+  const s = await start(undefined, { models: stored(), agentDefault });
+  try {
+    assert.equal((await s.req("POST", "/api/agents", { ...review, model: "qwen-14b" })).status, 201, "an admin may use any model");
+    assert.equal(s.agents.get("weekly-review")!.model, "qwen-14b");
+    const missing = await s.req("PUT", "/api/agents/weekly-review", { ...review, model: "gone" });
+    assert.deepEqual([missing.status, missing.json.error], [400, 'model "gone" does not exist']);
+    s.db.exec("UPDATE users SET role = 'member' WHERE id = 'dev'");
+    const refused = await s.req("PUT", "/api/agents/weekly-review", { ...review, model: "gemini-pro", description: "changed" });
+    assert.deepEqual([refused.status, refused.json.error], [400, 'model "gemini-pro" is not available to Dev']);
+    assert.equal(s.agents.get("weekly-review")!.description, "Sums up my week", "nothing is stored");
+    assert.equal((await s.req("PUT", "/api/agents/weekly-review", { ...review, model: "small" })).status, 200);
+    assert.equal((await s.req("PUT", "/api/agents/weekly-review", { ...review, model: null })).json.model, undefined);
   } finally {
     await s.close();
   }

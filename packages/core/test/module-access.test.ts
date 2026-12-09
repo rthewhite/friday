@@ -123,7 +123,7 @@ test("a member's chat turn leaves out a chosen module's tools and the restricted
   const { r } = household();
   const s = setup();
   const f = fakeStream({ chunks: [text("ok")] });
-  const engine = new ChatEngine({ store: s.store, registry: r, llm: f.llm, model: "m", system: () => "P", toolTimeoutMs: 1000, log: quiet });
+  const engine = new ChatEngine({ store: s.store, registry: r, llm: f.llm, target: () => ({ provider: "gemini", model: "m", label: "m" }), system: () => "P", toolTimeoutMs: 1000, log: quiet });
   for (const user of [sanne, raymond]) {
     const turn = engine.begin({ text: "restart home assistant" }, { ...user, role: "member" });
     assert.ok(turn.ok);

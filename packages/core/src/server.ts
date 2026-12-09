@@ -202,7 +202,7 @@ const chat = new ChatEngine({
   store: conversations,
   registry,
   llm,
-  model: settings.chatModel,
+  target: () => ({ provider: "gemini", model: settings.chatModel, label: settings.chatModel }),
   system: (user) => systemPrompt(promptContext, "chat", undefined, user)(),
   toolTimeoutMs: settings.chatToolTimeoutMs,
 });

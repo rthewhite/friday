@@ -30,6 +30,11 @@ export interface AgentDefinition {
   startable: boolean;
   tools: ToolEntry[];
   budgets: Budgets;
+  /**
+   * A stored model's id (llm-providers); without one the run uses the `agent` assignment. Whether it exists and the
+   * creator may use it is checked by `checkAgentModel`, which needs the model store and the user.
+   */
+  model?: string;
 }
 
 /** [min, max, default] per budget. */
@@ -45,7 +50,8 @@ export const MAX_INSTRUCTIONS = 20_000;
 export const MAX_TOOL_ENTRIES = 50;
 const NAME = /^[a-z][a-z0-9-]*$/;
 /** Path segments of /api/agents and /agents that an agent's name would shadow. */
-const RESERVED_NAMES = ["tools", "runs", "actions", "new"];
+const RESERVED_NAMES = ["tools", "runs", "actions", "models", "new"];
+const MODEL_ID = /^[a-z][a-z0-9-]{0,39}$/;
 /** Tool-name characters (as sanitized for Gemini) plus `*`. */
 const PATTERN = /^[A-Za-z0-9_.:*-]{1,128}$/;
 
@@ -96,6 +102,10 @@ export function parseAgent(body: unknown, name?: string): AgentDefinition {
     }
     if (schedule.split(" ").length !== 5) throw new AgentInputError(`schedule "${schedule}" is not a five-field cron expression`);
     out.schedule = schedule;
+  }
+  if (body.model !== undefined && body.model !== null && body.model !== "") {
+    if (typeof body.model !== "string" || !MODEL_ID.test(body.model)) throw new AgentInputError("model must be the id of a stored model");
+    out.model = body.model;
   }
   return out;
 }

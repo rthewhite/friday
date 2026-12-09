@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LlmError, ToolRegistry, type ConversationEntry } from "@friday/sdk";
 import { ChatEngine, MAX_TOOL_ROUNDS, type ChatEvent } from "../src/chat/engine.js";
+import type { Target } from "../src/llm/resolver.js";
 import type { StreamCallRequest } from "../src/llm/service.js";
 import type { AssistantMessage, FinishReason, ModelEnd, StreamChunk, ToolCall } from "../src/llm/types.js";
 import { setup } from "./conversation-fixtures.js";
@@ -51,10 +52,11 @@ function fakeLlm(...rounds: Round[]) {
   return { llm, requests, owners };
 }
 
-function engine(llm: ReturnType<typeof fakeLlm>["llm"], o: { registry?: ToolRegistry; toolTimeoutMs?: number; system?: () => string } = {}) {
+function engine(llm: ReturnType<typeof fakeLlm>["llm"], o: { registry?: ToolRegistry; toolTimeoutMs?: number; system?: () => string; target?: () => Target } = {}) {
   const s = setup();
   const registry = o.registry ?? new ToolRegistry(quiet);
-  const e = new ChatEngine({ store: s.store, registry, llm, model: "chat-model", system: o.system ?? (() => "CHAT PROMPT"), toolTimeoutMs: o.toolTimeoutMs ?? 1000, log: quiet });
+  const target = o.target ?? (() => ({ provider: "gemini", model: "chat-model", label: "chat-model" }));
+  const e = new ChatEngine({ store: s.store, registry, llm, target, system: o.system ?? (() => "CHAT PROMPT"), toolTimeoutMs: o.toolTimeoutMs ?? 1000, log: quiet });
   return { ...s, registry, engine: e };
 }
 
@@ -94,7 +96,7 @@ test("two tools, then an answer: events stream in order, the model's turns go ba
     { event: "done", data: { conversationId: id } },
   ]);
   assert.deepEqual(f.owners, ["chat", "chat", "chat"]);
-  assert.equal(f.requests[0].model, "chat-model");
+  assert.equal(f.requests[0].target?.model, "chat-model");
   assert.equal(f.requests[0].system, "CHAT PROMPT");
   assert.equal(f.requests[0].thoughts, true);
   assert.deepEqual(f.requests[0].messages, [{ role: "user", text: "turn off the light and find Dune" }]);
@@ -365,4 +367,39 @@ test("another user's thread, or a resume without a user, is 404 and records noth
   assert.deepEqual(e.begin({ text: "peek", conversationId: id }), { ok: false, status: 404, error: "unknown chat conversation" });
   assert.equal(store.get(id)!.entryCount, entries);
   assert.equal(store.isLive(id), false);
+});
+
+// --- llm-providers: the chat model is resolved once per turn ----------------------------------------------
+
+const target = (model: string, provider = "gemini"): Target => ({ provider, model, label: model });
+
+test("assigned chat model: the next turn runs on it, and each turn resolves its model once", async () => {
+  let current = target("gemini-flash-latest");
+  let resolved = 0;
+  const f = fakeLlm([text("Hi.")]);
+  const { engine: e } = engine(f.llm, { target: () => (resolved++, current) });
+  const first = await send(e, "hello");
+  current = target("qwen3:14b", "gpu-box");
+  await send(e, "and again", first.id);
+  assert.deepEqual(f.requests.map((r) => r.target), [target("gemini-flash-latest"), target("qwen3:14b", "gpu-box")]);
+  assert.equal(resolved, 2);
+});
+
+test("assignment changed during a turn: the turn's remaining rounds stay on the model it started with", async () => {
+  let current = target("qwen3:14b", "gpu-box");
+  const f = fakeLlm([call("lookup")], [text("Done.")]);
+  const { engine: e, registry } = engine(f.llm, { target: () => current });
+  registry.add("x", { name: "lookup", description: "", handler: () => ((current = target("gemini-3.8-pro")), { ok: true }) });
+  await send(e, "look it up");
+  assert.deepEqual(f.requests.map((r) => r.target?.model), ["qwen3:14b", "qwen3:14b"]);
+});
+
+test("a chat model that can't be resolved ends the turn with its error, and the message is stored", async () => {
+  const f = fakeLlm([text("never")]);
+  const { engine: e, store } = engine(f.llm, { target: () => { throw new LlmError("unavailable", 'model "gone" no longer exists'); } });
+  const { id, events } = await send(e, "hello");
+  assert.deepEqual(events.map((ev) => ev.event), ["start", "error"]);
+  assert.deepEqual(events[1].data, { kind: "unavailable", message: 'model "gone" no longer exists' });
+  assert.equal(f.requests.length, 0);
+  assert.deepEqual(shape(store.get(id)!.entries), [{ kind: "user", input: "text", text: "hello" }]);
 });

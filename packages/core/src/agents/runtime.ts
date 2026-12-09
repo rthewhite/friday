@@ -3,12 +3,15 @@
  * channel, and `approve` tools parked as exact calls the user approves or rejects later. One run per agent at
  * a time; agent model calls pass one gate, so together they hold at most one of the shared LLM slots.
  */
-import type { CallUser, ToolRegistry } from "@friday/sdk";
+import { LlmError, type CallUser, type ToolRegistry } from "@friday/sdk";
 import { agentPrompt } from "../config.js";
 import type { ConversationRecorder } from "../conversations/recorder.js";
 import type { ConversationStore } from "../conversations/store.js";
 import { Semaphore, type LlmService } from "../llm/service.js";
+import type { Slot, Target } from "../llm/resolver.js";
+import { BUILTIN_PROVIDER } from "../llm/store.js";
 import { runToolLoop, type LoopCall, type LoopState } from "../llm/tool-loop.js";
+import { checkAgentModel, type AgentModels } from "./models.js";
 import { AgentInputError, parseAgent, resolveTools, type AgentDefinition, type ToolMode } from "./definition.js";
 import type { AgentAction, AgentRun, AgentRunStore, AgentStore, Decision, RunTrigger } from "./store.js";
 
@@ -25,8 +28,17 @@ export interface AgentRuntimeOptions {
   registry: ToolRegistry;
   conversations: ConversationStore;
   llm: Pick<LlmService, "streamCall">;
-  /** The text model runs use (FRIDAY_TEXT_MODEL). */
-  model: string;
+  /**
+   * Resolves a run's model once at its start (llm-providers): the agent's own, else the `agent` assignment, else
+   * FRIDAY_TEXT_MODEL. Without it every run uses `model` on the built-in provider.
+   */
+  resolve?: (slot: Slot) => Target;
+  /** The text model runs use without `resolve` (FRIDAY_TEXT_MODEL). */
+  model?: string;
+  /** Stored models, to check an agent's own model against its creator at run start. */
+  models?: AgentModels;
+  /** A user's role, for that check; unknown users may use no model of their own. */
+  roleOf?: (userId: string) => "admin" | "member" | undefined;
   /** The household zone, read at each run start. */
   timezone: () => string;
   /** A tool call or approved action that has not settled after this long is answered with a timeout error. */
@@ -158,6 +170,18 @@ export class AgentRuntime {
       return this.o.runs.finish(run.id, { outcome: "failed", error, toolCalls: 0, tokens: 0 })!;
     }
     const user = run.user ?? undefined;
+    // The agent's own model must still exist and be one its creator may use (an admin may have unshared it).
+    const role = user && this.o.roleOf?.(user.id);
+    const unavailable = checkAgentModel(this.o.models, def, user && role ? { name: user.name, role } : undefined);
+    if (unavailable) return this.o.runs.finish(run.id, { outcome: "failed", error: `invalid definition: ${unavailable}`, toolCalls: 0, tokens: 0 })!;
+    // The run's model, resolved once: every model call of the run stays on it, and never moves to another.
+    let target: Target;
+    try {
+      target = this.o.resolve ? this.o.resolve({ kind: "agent", ...(def.model ? { agentModel: def.model } : {}) }) : { provider: BUILTIN_PROVIDER, model: this.o.model ?? "", label: this.o.model ?? "" };
+    } catch (e) {
+      const error = e instanceof LlmError ? `${e.kind}: ${e.message}` : String(e);
+      return this.o.runs.finish(run.id, { outcome: "failed", error, toolCalls: 0, tokens: 0 })!;
+    }
     const { tools } = resolveTools(def, this.o.registry, user);
     const declarations = this.o.registry.declarations("agent", user).filter((d) => tools.has(d.name));
     const first = request ?? START_MESSAGE;
@@ -166,7 +190,7 @@ export class AgentRuntime {
     recorder.commitUser();
     const conversationId = recorder.conversationId;
     let state: LoopState = { rounds: 0, calls: 0, tokens: 0, streamed: false };
-    const progress = () => this.o.runs.progress(run.id, { conversationId, toolCalls: state.calls, tokens: state.tokens });
+    const progress = () => this.o.runs.progress(run.id, { conversationId, toolCalls: state.calls, tokens: state.tokens, tokensEstimated: state.estimated === true });
     progress();
 
     const timer = setTimeout(() => {
@@ -177,7 +201,7 @@ export class AgentRuntime {
       const result = await runToolLoop({
         llm: this.o.llm,
         owner: `agent:${def.name}`,
-        model: this.o.model,
+        target,
         system: agentPrompt(def.name, def.instructions, this.now(), this.o.timezone()),
         messages: [{ role: "user", text: first }],
         tools: declarations,
@@ -212,7 +236,7 @@ export class AgentRuntime {
       });
       state = result.state;
       const { outcome } = result;
-      const used = { toolCalls: state.calls, tokens: state.tokens, conversationId };
+      const used = { toolCalls: state.calls, tokens: state.tokens, tokensEstimated: state.estimated === true, conversationId };
       if (outcome.kind === "done") {
         recorder.end("done");
         return this.finish(run, { outcome: "ok", summary: outcome.text.trim().slice(0, MAX_SUMMARY) || undefined, ...used });
