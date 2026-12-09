@@ -1,8 +1,8 @@
 /**
  * How Friday authenticates browsers. With FRIDAY_AUTH_ISSUER set, users log in through that OpenID Connect provider
- * (Authentik). Without it, only the local machine gets in, as the dev user, and only while the public URL is a
- * localhost one: a deployment without auth refuses to start. The keys come from the environment only, never from
- * the configuration store, which sits behind the login itself.
+ * (Authentik at home; any standard provider, such as Okta, works). Without it, only the local machine gets in, as
+ * the dev user, and only while the public URL is a localhost one: a deployment without auth refuses to start. The
+ * keys come from the environment only, never from the configuration store, which sits behind the login itself.
  */
 import type { Env } from "@friday/sdk";
 
@@ -12,6 +12,8 @@ export interface OidcSettings {
   clientSecret: string;
   userGroup: string;
   adminGroup: string;
+  /** The provider's name as users see it (FRIDAY_AUTH_PROVIDER_NAME); absent: Friday says "your login provider". */
+  providerName?: string;
 }
 
 export type AuthMode = { kind: "oidc"; oidc: OidcSettings } | { kind: "dev" };
@@ -67,6 +69,7 @@ export function authMode(env: Env, publicUrl: string | undefined, hasMasterKey: 
       clientSecret: value(env, "FRIDAY_AUTH_CLIENT_SECRET")!,
       userGroup: value(env, "FRIDAY_AUTH_USER_GROUP") ?? DEFAULT_USER_GROUP,
       adminGroup: value(env, "FRIDAY_AUTH_ADMIN_GROUP") ?? DEFAULT_ADMIN_GROUP,
+      ...(value(env, "FRIDAY_AUTH_PROVIDER_NAME") ? { providerName: value(env, "FRIDAY_AUTH_PROVIDER_NAME") } : {}),
     },
   };
 }

@@ -3,9 +3,11 @@ import { computed, onMounted, ref } from "vue";
 import { PageLayout, Button, DataTable, StatusDot, Badge, Drawer, Icon, formatDateTime, type Column } from "@friday/portal-ui";
 import { api } from "../../composables/useApi.js";
 import { useSession } from "../../composables/useSession.js";
+import { providerWording } from "../../lib/auth.js";
 import { actionFor, sortUsers, statusTone, type UserEntry } from "../../lib/users.js";
 
 const { me } = useSession();
+const groupsAt = computed(() => providerWording(me.value?.authProvider).groupsAt);
 const users = ref<UserEntry[]>([]);
 const error = ref<string | null>(null);
 const busy = ref(false);
@@ -66,7 +68,7 @@ const when = (s: string | null) => formatDateTime(s, "never");
       <Button variant="ghost" :disabled="busy" @click="load"><Icon name="refresh" />Refresh</Button>
     </template>
     <p class="text-sm text-f-text-muted">
-      A user appears here after their first login. Who may log in, and who is an admin, is decided by the Friday groups in Authentik;
+      A user appears here after their first login. Who may log in, and who is an admin, is decided by the Friday groups {{ groupsAt }};
       a change there applies at the user's next login, or within a day. Disabling someone here locks them out at once.
     </p>
     <p v-if="error" class="text-f-error">{{ error }}</p>

@@ -21,7 +21,7 @@ export interface IdentityClaims {
 }
 
 export type RefreshOutcome =
-  | { ok: true; claims: IdentityClaims; refreshToken?: string }
+  | { ok: true; claims: IdentityClaims; refreshToken?: string; idToken?: string }
   /**
    * `refused`: the provider said no (revoked, deactivated). `unreachable`: try again later; `refreshToken` is set when
    * the token endpoint already rotated it before a later step (userinfo) failed, and must be kept.
@@ -98,6 +98,11 @@ export class Auth {
     return this.opts.mode.kind === "oidc" ? this.opts.mode.oidc : undefined;
   }
 
+  /** The provider's configured name (FRIDAY_AUTH_PROVIDER_NAME); undefined when unset and in dev mode. */
+  get providerName(): string | undefined {
+    return this.settings?.providerName;
+  }
+
   /** The session cookie's name for the current public URL. */
   cookieName(): string {
     return sessionCookieName(this.opts.publicUrl());
@@ -170,7 +175,7 @@ export class Auth {
       return "ended";
     }
     const updated = users.refresh(user.id, { email: outcome.claims.email, name: outcome.claims.name, preferredUsername: outcome.claims.preferredUsername, role });
-    sessions!.markRefreshed(sessionId, outcome.refreshToken);
+    sessions!.markRefreshed(sessionId, outcome.refreshToken, outcome.idToken);
     return updated;
   }
 }

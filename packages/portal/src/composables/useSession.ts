@@ -12,8 +12,11 @@ export const loginGuard = new LoginGuard({
   here: () => `${location.pathname}${location.search}${location.hash}`,
 });
 
-/** Set after logging out: the portal shows its logged-out page, with the provider's end-session link when given. */
-export const loggedOut = ref<{ endSessionUrl: string | null } | null>(null);
+/**
+ * Set after logging out: the portal shows its logged-out page, with the provider's end-session link when given and
+ * the provider's name as `/api/me` reported it (kept here, since `me` is cleared).
+ */
+export const loggedOut = ref<{ endSessionUrl: string | null; authProvider: string | null } | null>(null);
 
 export async function logout(): Promise<void> {
   loginGuard.stop();
@@ -25,8 +28,9 @@ export async function logout(): Promise<void> {
     loginGuard.resume();
     throw e;
   }
+  const authProvider = me.value?.authProvider ?? null;
   me.value = undefined;
-  loggedOut.value = { endSessionUrl };
+  loggedOut.value = { endSessionUrl, authProvider };
 }
 
 export const useSession = () => ({ me, loggedOut, logout, hold: () => loginGuard.hold() });

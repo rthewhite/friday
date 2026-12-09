@@ -45,7 +45,7 @@ export function addUserRoutes(router: Router, deps: UserRouteDeps): void {
   router.add("GET", "/api/me", (req, res) => {
     const me = requestUser(req);
     if (!me) return sendJson(res, { error: "unauthenticated" }, 401);
-    sendJson(res, { id: me.id, name: me.name, email: me.email, role: me.role, owner: me.id === users.ownerId(), authEnabled: auth.enabled });
+    sendJson(res, { id: me.id, name: me.name, email: me.email, role: me.role, owner: me.id === users.ownerId(), authEnabled: auth.enabled, authProvider: auth.providerName ?? null });
   });
 
   router.add("GET", "/api/users", (_req, res) => {

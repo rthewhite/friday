@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { guardFetch, isAdminPath, loadMe, LOGIN_MARK, LoginGuard, loginUrl, logout, LOOP_MS, visibleItems } from "../src/lib/auth.js";
+import { guardFetch, isAdminPath, loadMe, LOGIN_MARK, LoginGuard, loginUrl, logout, LOOP_MS, providerWording, visibleItems } from "../src/lib/auth.js";
 
 const ORIGIN = "https://friday.example";
 
@@ -63,7 +63,7 @@ test("holds without a 401 never navigate; after stop() nothing does", () => {
 test("boot: a user, the login, a login that didn't stick, and an unreachable Friday", async () => {
   const s = memoryStorage();
   let t = 1_000_000;
-  const me = { id: "u2", name: "Sanne", email: null, role: "member", owner: false, authEnabled: true };
+  const me = { id: "u2", name: "Sanne", email: null, role: "member", owner: false, authEnabled: true, authProvider: null };
   assert.deepEqual(await loadMe(respond(200, me), s, () => t), { kind: "user", me });
   assert.deepEqual(await loadMe(respond(401), s, () => t), { kind: "login" });
   assert.equal(s.m.get(LOGIN_MARK), String(t));
@@ -106,4 +106,28 @@ test("a failed logout resumes the guard, so a later 401 still goes to the login"
   g.resume();
   g.unauthenticated();
   assert.deepEqual(went, ["/auth/login?return_to=%2Fchat"]);
+});
+
+test("the provider is spoken of by its configured name, or as your login provider", () => {
+  assert.deepEqual(providerWording("Okta"), { stillLoggedIn: "Your Okta login is still active", logOut: "Log out of Okta", logOutToo: "log out of Okta too", groupsAt: "in Okta" });
+  for (const none of [null, undefined, ""]) {
+    const w = providerWording(none);
+    assert.equal(w.logOut, "Log out at your login provider");
+    assert.equal(w.groupsAt, "at your login provider");
+    assert.ok(!JSON.stringify(w).includes("Authentik"));
+  }
+});
+
+test("logging out keeps the end-session URL and the provider's name for the logged-out page, and clears me", async () => {
+  const session = await import("../src/composables/useSession.js");
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = respond(200, { endSessionUrl: "https://idp.example/logout?id_token_hint=eyJ" }) as typeof fetch;
+  try {
+    session.me.value = { id: "u2", name: "Sanne", email: null, role: "member", owner: false, authEnabled: true, authProvider: "Okta" };
+    await session.logout();
+    assert.deepEqual(session.loggedOut.value, { endSessionUrl: "https://idp.example/logout?id_token_hint=eyJ", authProvider: "Okta" });
+    assert.equal(session.me.value, undefined);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

@@ -24,10 +24,40 @@ test("the fake provider and the OIDC client complete one code exchange", async (
     const r = await client.finish(code, start.codeVerifier, start.nonce);
     assert.deepEqual(r.claims, { issuer: p.issuer, subject: "sub-owner", email: "owner@example.org", name: "Owner", preferredUsername: undefined, groups: ["friday-admins"] });
     assert.ok(r.refreshToken);
+    assert.equal(r.idToken, p.idTokens.at(-1), "the raw ID token comes back");
     assert.equal(await client.endSessionUrl(), `${p.issuer}end-session/`);
+    const refreshed = await client.refresh(r.refreshToken!, "sub-owner");
+    assert.ok(refreshed.ok);
+    assert.equal(refreshed.idToken, p.idTokens.at(-1), "a refresh returns the new ID token");
+    assert.notEqual(refreshed.idToken, r.idToken);
   } finally {
     await p.close();
   }
+});
+
+test("the end-session URL carries the ID token hint, keeps the endpoint's query, and needs an http(s) endpoint", async () => {
+  const settings = (p: { issuer: string; clientId: string; clientSecret: string }) => ({ issuer: p.issuer, clientId: p.clientId, clientSecret: p.clientSecret, userGroup: "u", adminGroup: "a" });
+  const url = async (endpoint: string | null | undefined, hint?: string) => {
+    const p = await startFakeProvider();
+    p.endSessionEndpoint = endpoint;
+    try {
+      return { issuer: p.issuer, url: await new OidcClient(settings(p), () => "http://127.0.0.1:1/auth/callback").endSessionUrl(hint) };
+    } finally {
+      await p.close();
+    }
+  };
+  const hinted = await url(undefined, "eyJ.a+b/c=.sig");
+  assert.equal(hinted.url, `${hinted.issuer}end-session/?id_token_hint=eyJ.a%2Bb%2Fc%3D.sig`);
+  assert.equal(new URL(hinted.url!).searchParams.get("id_token_hint"), "eyJ.a+b/c=.sig");
+  const bare = await url(undefined);
+  assert.equal(bare.url, `${bare.issuer}end-session/`);
+  const tenant = await url("https://idp.example/logout?tenant=home", "eyJ");
+  assert.equal(tenant.url, "https://idp.example/logout?tenant=home&id_token_hint=eyJ");
+  const odd = await url("https://idp.example/logout?flag&next=a%20b#top", "eyJ");
+  assert.equal(odd.url, "https://idp.example/logout?flag&next=a%20b&id_token_hint=eyJ#top", "the endpoint's own query is kept byte for byte");
+  assert.equal((await url(null, "eyJ")).url, undefined, "no endpoint advertised");
+  assert.equal((await url("javascript:alert(1)", "eyJ")).url, undefined, "not http(s)");
+  assert.equal((await url("not a url", "eyJ")).url, undefined, "not a URL");
 });
 
 test("login redirects to the provider with PKCE, state, nonce, the scopes and the redirect URI, in a 10-minute cookie", async () => {
@@ -157,12 +187,41 @@ test("a person outside Friday's groups gets the no-access page, no session and n
     assert.equal(res.status, 403);
     const html = await res.text();
     assert.match(html, /No access to Friday/);
-    assert.ok(html.includes(`${app.provider.issuer}end-session/`), "links to log out at the provider");
+    assert.ok(html.includes(`href="${app.provider.issuer}end-session/?id_token_hint=${app.provider.idTokens.at(-1)}"`), "links to log out at the provider, hinted with this login's ID token");
+    assert.match(html, /Ask an admin to add you to one at your login provider\./);
+    assert.match(html, />Log out at your login provider to use another account</);
+    assert.ok(!html.includes("Authentik"), "no provider named when none is configured");
     assert.equal(sessionToken(b.cookies), undefined);
+    assert.deepEqual({ ...app.db.prepare("SELECT COUNT(*) AS n FROM sessions").get() }, { n: 0 }, "the ID token is not stored");
     assert.equal(app.users.list().length, 0);
     assert.ok(app.logs.some((l) => l.includes("sub-guest") && l.includes("family")), "subject and groups logged");
     const none = await app.browser().login("/", { sub: "sub-x", email: "x@example.org" });
     assert.equal(none.status, 403, "no groups claim at all");
+  } finally {
+    await app.close();
+  }
+});
+
+test("the no-access page names the configured provider", async () => {
+  const app = await startAuthApp({ settings: { providerName: "Okta" } });
+  try {
+    const res = await app.browser().login("/", { sub: "sub-guest", email: "guest@example.org", groups: ["family"] });
+    assert.equal(res.status, 403);
+    const html = await res.text();
+    assert.match(html, /Ask an admin to add you to one in Okta\./);
+    assert.match(html, />Log out of Okta to use another account</);
+  } finally {
+    await app.close();
+  }
+});
+
+test("without an advertised end-session endpoint the no-access page offers no provider logout", async () => {
+  const app = await startAuthApp();
+  try {
+    app.provider.endSessionEndpoint = null;
+    const html = await (await app.browser().login("/", { sub: "sub-guest", groups: ["family"] })).text();
+    assert.ok(!/Log out/.test(html));
+    assert.match(html, /Try again/);
   } finally {
     await app.close();
   }
@@ -201,6 +260,7 @@ test("a new subject with an existing user's email is refused and logged with bot
     const b = app.browser();
     const res = await b.login("/", { ...admin, sub: "sub-new" });
     assert.equal(res.status, 403);
+    assert.ok((await res.text()).includes(`end-session/?id_token_hint=${app.provider.idTokens.at(-1)}"`), "hinted provider logout");
     assert.equal(app.users.list().length, 1);
     assert.equal(sessionToken(b.cookies), undefined);
     assert.ok(app.logs.some((l) => l.includes("sub-new") && l.includes("sub-owner")));
@@ -220,28 +280,56 @@ test("a disabled user's login is refused", async () => {
     const b = app.browser();
     const res = await b.login("/", member);
     assert.equal(res.status, 403);
-    assert.match(await res.text(), /disabled/);
+    const html = await res.text();
+    assert.match(html, /disabled/);
+    assert.ok(html.includes(`end-session/?id_token_hint=${app.provider.idTokens.at(-1)}"`), "hinted provider logout");
     assert.equal(sessionToken(b.cookies), undefined);
   } finally {
     await app.close();
   }
 });
 
-test("logout ends the session, clears the cookie and returns the provider's end-session URL", async () => {
+test("logout ends the session, clears the cookie and returns the provider's end-session URL with the session's ID token", async () => {
   const app = await startAuthApp();
   try {
     const b = app.browser();
     await b.login();
     const token = sessionToken(b.cookies)!;
+    const idToken = app.provider.idTokens.at(-1)!;
+    assert.equal(app.sessions.idToken(app.sessions.resolve(token)!.id), idToken, "the login's ID token is kept with the session");
     const res = await b.fetch("/auth/logout", { method: "POST" });
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { endSessionUrl: `${app.provider.issuer}end-session/` });
+    assert.deepEqual(await res.json(), { endSessionUrl: `${app.provider.issuer}end-session/?id_token_hint=${idToken}` });
     assert.equal(sessionToken(b.cookies), undefined, "cookie cleared");
     assert.equal(app.sessions.resolve(token), undefined, "session ended");
-    // also without a session
-    assert.equal((await app.browser().fetch("/auth/logout", { method: "POST" })).status, 200);
+    // also without a session: the bare endpoint
+    const anon = await app.browser().fetch("/auth/logout", { method: "POST" });
+    assert.equal(anon.status, 200);
+    assert.deepEqual(await anon.json(), { endSessionUrl: `${app.provider.issuer}end-session/` });
   } finally {
     await app.close();
+  }
+});
+
+test("a session from before ID tokens were kept logs out with the bare end-session URL; no endpoint gives null", async () => {
+  const app = await startAuthApp();
+  try {
+    const b = app.browser();
+    await b.login();
+    app.db.exec("UPDATE sessions SET id_token_ct = NULL, id_token_iv = NULL, id_token_tag = NULL");
+    assert.deepEqual(await (await b.fetch("/auth/logout", { method: "POST" })).json(), { endSessionUrl: `${app.provider.issuer}end-session/` });
+  } finally {
+    await app.close();
+  }
+  const none = await startAuthApp();
+  try {
+    // Before the first discovery, which the client keeps.
+    none.provider.endSessionEndpoint = null;
+    const b = none.browser();
+    await b.login();
+    assert.deepEqual(await (await b.fetch("/auth/logout", { method: "POST" })).json(), { endSessionUrl: null });
+  } finally {
+    await none.close();
   }
 });
 

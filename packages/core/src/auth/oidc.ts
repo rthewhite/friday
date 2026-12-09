@@ -1,8 +1,10 @@
 /**
- * Friday as an OpenID Connect client of the household's provider (Authentik): discovery from the issuer, the
- * authorization-code flow with PKCE (S256), state and nonce, and claim refreshes with the refresh token. The ID token
+ * Friday as an OpenID Connect client of the household's provider (Authentik at home, or Okta): discovery from the
+ * issuer, the authorization-code flow with PKCE (S256), state and nonce, and claim refreshes with the refresh token. The ID token
  * comes straight from the token endpoint over TLS, so its claims are checked (iss, aud, exp, nonce) without verifying
  * its signature, as OIDC Core 3.1.3.7 allows. Groups missing from the ID token are read from the userinfo endpoint.
+ * Logging out at the provider is RP-initiated logout: its end-session endpoint with the session's ID token as
+ * `id_token_hint`, which some providers (Okta) require.
  */
 import {
   ArcticFetchError,
@@ -55,6 +57,8 @@ export interface LoginStart {
 export interface LoginResult {
   claims: IdentityClaims;
   refreshToken?: string;
+  /** The raw ID token, as checked: the hint for logging out at the provider. Never logged. */
+  idToken?: string;
 }
 
 const stripSlash = (s: string) => s.replace(/\/+$/, "");
@@ -97,7 +101,7 @@ export class OidcClient implements ClaimsRefresher {
     }
     try {
       const claims = await this.claims(tokens, d, { nonce });
-      return { claims, refreshToken: tokens.hasRefreshToken() ? tokens.refreshToken() : undefined };
+      return { claims, refreshToken: tokens.hasRefreshToken() ? tokens.refreshToken() : undefined, idToken: rawIdToken(tokens) };
     } catch (e) {
       if (e instanceof LoginError) throw e;
       throw new LoginError(e instanceof ProviderUnreachable ? `the login provider can't be reached (${e.message})` : `the login could not be read (${describe(e)})`);
@@ -119,7 +123,7 @@ export class OidcClient implements ClaimsRefresher {
     }
     try {
       const claims = await this.claims(tokens, d, { subject });
-      return { ok: true, claims, refreshToken: tokens.hasRefreshToken() ? tokens.refreshToken() : undefined };
+      return { ok: true, claims, refreshToken: tokens.hasRefreshToken() ? tokens.refreshToken() : undefined, idToken: rawIdToken(tokens) };
     } catch (e) {
       // A userinfo call that failed on the network or with 5xx says nothing about the person: keep the session, and
       // the refresh token the provider already rotated, or the next try would present a used one.
@@ -128,13 +132,28 @@ export class OidcClient implements ClaimsRefresher {
     }
   }
 
-  /** The provider's end-session URL, when it advertises one. */
-  async endSessionUrl(): Promise<string | undefined> {
+  /**
+   * The provider's end-session URL, when it advertises an http(s) one: with `id_token_hint` when an ID token is
+   * given, keeping the endpoint's own query. No `post_logout_redirect_uri`: that would need registering at the provider.
+   */
+  async endSessionUrl(idTokenHint?: string): Promise<string | undefined> {
+    let endpoint: string | undefined;
     try {
-      return (await this.discovery()).end_session_endpoint;
+      endpoint = (await this.discovery()).end_session_endpoint;
     } catch {
       return undefined;
     }
+    if (!str(endpoint)) return undefined;
+    let url: URL;
+    try {
+      url = new URL(endpoint!);
+    } catch {
+      return undefined;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") return undefined;
+    // Appended as is: URLSearchParams would re-encode the endpoint's own query (`a%20b` to `a+b`, `flag` to `flag=`).
+    if (idTokenHint) url.search = `${url.search ? `${url.search}&` : "?"}id_token_hint=${encodeURIComponent(idTokenHint)}`;
+    return url.toString();
   }
 
   private client(): OAuth2Client {
@@ -208,6 +227,11 @@ export class OidcClient implements ClaimsRefresher {
       throw new LoginError("userinfo sent no JSON");
     }
   }
+}
+
+/** The token response's raw ID token, when it has one. */
+function rawIdToken(tokens: OAuth2Tokens): string | undefined {
+  return "id_token" in tokens.data && typeof tokens.data.id_token === "string" && tokens.data.id_token ? tokens.data.id_token : undefined;
 }
 
 /** A network failure or a server error: the provider may answer later. */

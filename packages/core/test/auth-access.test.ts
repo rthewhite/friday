@@ -177,7 +177,7 @@ test("in dev mode the local machine is the dev admin through the whole app", asy
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   try {
     const me = await fetch(`${base}/api/me`);
-    assert.deepEqual(await me.json(), { id: "dev", name: "Dev", email: null, role: "admin", owner: false, authEnabled: false });
+    assert.deepEqual(await me.json(), { id: "dev", name: "Dev", email: null, role: "admin", owner: false, authEnabled: false, authProvider: null });
     assert.equal((await fetch(`${base}/api/config`)).status, 200);
     assert.equal((await fetch(`${base}/auth/login`, { redirect: "manual" })).status, 404);
   } finally {

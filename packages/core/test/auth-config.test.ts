@@ -25,6 +25,15 @@ test("the group names can be configured", () => {
   assert.equal(mode.kind === "oidc" && mode.oidc.adminGroup, "parents");
 });
 
+test("the provider's name is optional, trimmed, and unset when empty", () => {
+  const named = authMode({ ...full, FRIDAY_AUTH_PROVIDER_NAME: "  Okta " }, "https://friday.thewhite.nl", true);
+  assert.equal(named.kind === "oidc" && named.oidc.providerName, "Okta");
+  for (const v of [undefined, "", "   "]) {
+    const mode = authMode({ ...full, FRIDAY_AUTH_PROVIDER_NAME: v }, "https://friday.thewhite.nl", true);
+    assert.ok(mode.kind === "oidc" && !("providerName" in mode.oidc), JSON.stringify(v));
+  }
+});
+
 test("a missing client id or secret, master key or public URL stops startup, naming the key", () => {
   assert.throws(() => authMode({ ...full, FRIDAY_AUTH_CLIENT_SECRET: "" }, "https://friday.thewhite.nl", true), (e: Error) => e instanceof AuthConfigError && /FRIDAY_AUTH_CLIENT_SECRET/.test(e.message));
   assert.throws(() => authMode({ ...full, FRIDAY_AUTH_CLIENT_ID: undefined }, "https://friday.thewhite.nl", true), /FRIDAY_AUTH_CLIENT_ID/);

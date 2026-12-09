@@ -46,6 +46,9 @@ spec:
             # from this, not from forwarded headers. Without FRIDAY_AUTH_ISSUER Friday refuses to start with this set.
             - name: FRIDAY_PUBLIC_URL
               value: https://friday.thewhite.nl
+            # How the login pages and the portal name the provider ("Log out of Authentik").
+            - name: FRIDAY_AUTH_PROVIDER_NAME
+              value: Authentik
           # GEMINI_API_KEY and FRIDAY_MASTER_KEY are required here, and so are the login's FRIDAY_AUTH_ISSUER,
           # FRIDAY_AUTH_CLIENT_ID and FRIDAY_AUTH_CLIENT_SECRET (the Authentik provider `friday`, see infra/README.md;
           # optional FRIDAY_AUTH_USER_GROUP / FRIDAY_AUTH_ADMIN_GROUP, default friday-users / friday-admins). Module config

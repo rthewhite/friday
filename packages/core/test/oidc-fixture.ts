@@ -45,6 +45,10 @@ export interface FakeProvider {
   idTokenOverride?: Record<string, unknown>;
   /** Issue no refresh token. */
   noRefreshToken: boolean;
+  /** The advertised end-session endpoint: undefined for the default, null to advertise none. */
+  endSessionEndpoint?: string | null;
+  /** Every ID token issued, oldest first. */
+  idTokens: string[];
   /** Counts of token requests by grant type. */
   calls: { authorization_code: number; refresh_token: number };
   /** Act as the user logging in at `url` (Friday's redirect): returns the code for the callback, with the state. */
@@ -77,6 +81,7 @@ export async function startFakeProvider(person: Person = { sub: "sub-owner", ema
     userinfoDown: false,
     groupsOnlyInUserinfo: false,
     noRefreshToken: false,
+    idTokens: [],
     calls: { authorization_code: 0, refresh_token: 0 },
     authorize(url) {
       const u = new URL(url);
@@ -106,7 +111,9 @@ export async function startFakeProvider(person: Person = { sub: "sub-owner", ema
       ...(nonce ? { nonce } : {}),
       ...override,
     };
-    return `${b64({ alg: "RS256", typ: "JWT" })}.${b64(claims)}.c2ln`;
+    const jwt = `${b64({ alg: "RS256", typ: "JWT" })}.${b64(claims)}.c2ln`;
+    p.idTokens.push(jwt);
+    return jwt;
   };
 
   const tokens = (who: Person, nonce?: string, override?: Record<string, unknown>) => {
@@ -133,7 +140,7 @@ export async function startFakeProvider(person: Person = { sub: "sub-owner", ema
         authorization_endpoint: `${base}/authorize`,
         token_endpoint: `${base}/token`,
         userinfo_endpoint: `${base}/userinfo`,
-        end_session_endpoint: `${base}/o/friday/end-session/`,
+        ...(p.endSessionEndpoint === null ? {} : { end_session_endpoint: p.endSessionEndpoint ?? `${base}/o/friday/end-session/` }),
       });
     }
     if (url.pathname === "/userinfo") {

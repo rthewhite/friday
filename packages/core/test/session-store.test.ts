@@ -18,7 +18,7 @@ function setup(masterKey: Buffer | undefined = randomBytes(32)) {
   const r = users.provision({ issuer: "i", subject: "s", email: "u@x", name: "U", role: "member" });
   assert.ok(r.ok);
   const sessions = new SessionStore(db, masterKey, () => now);
-  return { db, sessions, userId: r.user.id, advance: (ms: number) => (now = new Date(now.getTime() + ms)) };
+  return { db, sessions, userId: r.user.id, now: () => now, advance: (ms: number) => (now = new Date(now.getTime() + ms)) };
 }
 
 test("a session stores the token's hash, not the token, and resolves to its user", () => {
@@ -32,6 +32,37 @@ test("a session stores the token's hash, not the token, and resolves to its user
   assert.equal(s?.userId, userId);
   assert.equal(s?.refreshDue, false);
   assert.equal(sessions.refreshToken(s!.id), "refresh-1");
+});
+
+test("the ID token is stored sealed, round-trips, and is replaced by a refresh that brings one", () => {
+  const { db, sessions, userId } = setup();
+  const jwt = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJzIn0.c2ln";
+  const token = sessions.create(userId, "r1", jwt);
+  const dump = JSON.stringify(db.prepare("SELECT * FROM sessions").all(), (_k, v) => (v instanceof Uint8Array ? Buffer.from(v).toString("latin1") : v));
+  assert.ok(!dump.includes(jwt) && !dump.includes("eyJ"), "ID token sealed");
+  const s = sessions.resolve(token)!;
+  assert.equal(sessions.idToken(s.id), jwt);
+  assert.equal(sessions.refreshToken(s.id), "r1");
+  sessions.markRefreshed(s.id, "r2", "id-2");
+  assert.equal(sessions.idToken(s.id), "id-2");
+  assert.equal(sessions.refreshToken(s.id), "r2");
+  sessions.markRefreshed(s.id, "r3");
+  assert.equal(sessions.idToken(s.id), "id-2", "a refresh without an ID token keeps the stored one");
+  sessions.replaceRefreshToken(s.id, "r4");
+  assert.equal(sessions.idToken(s.id), "id-2", "keeping a rotated refresh token leaves the ID token alone");
+  assert.equal(sessions.refreshToken(s.id), "r4");
+});
+
+test("a session without an ID token, or one sealed as the other token, reads as none", () => {
+  const { db, sessions, userId, now } = setup();
+  const s = sessions.resolve(sessions.create(userId, "r1"))!;
+  assert.equal(sessions.idToken(s.id), undefined, "a session from before ID tokens were kept");
+  // The refresh token's ciphertext moved into the ID token columns doesn't open: each has its own AAD.
+  db.exec("UPDATE sessions SET id_token_ct = refresh_token_ct, id_token_iv = refresh_token_iv, id_token_tag = refresh_token_tag");
+  assert.equal(sessions.idToken(s.id), undefined);
+  const t = sessions.resolve(sessions.create(userId, undefined, "id-1"))!;
+  assert.equal(new SessionStore(db, randomBytes(32), now).idToken(t.id), undefined, "another master key");
+  assert.equal(new SessionStore(db, undefined, now).idToken(t.id), undefined, "no master key");
 });
 
 test("unknown and malformed tokens resolve to nothing", () => {
@@ -84,12 +115,13 @@ test("ending a user's sessions ends all of them; endToken ends one", () => {
 });
 
 test("a refresh token sealed with another master key can't be read", () => {
-  const { db, sessions, userId } = setup();
+  const { db, sessions, userId, now } = setup();
   const token = sessions.create(userId, "r1");
-  const other = new SessionStore(db, randomBytes(32));
+  // The same clock, or the session counts as idle for 30 days once the real date is past the fixed one.
+  const other = new SessionStore(db, randomBytes(32), now);
   const s = other.resolve(token)!;
   assert.equal(other.refreshToken(s.id), undefined);
-  const none = new SessionStore(db, undefined);
+  const none = new SessionStore(db, undefined, now);
   assert.equal(none.refreshToken(s.id), undefined);
 });
 
