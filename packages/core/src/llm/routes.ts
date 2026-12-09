@@ -4,15 +4,15 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readBody, sendJson, type NodeHandler, type Router } from "../router.js";
-import type { ModelResolver, Target } from "./resolver.js";
+import { targetOf, type ModelResolver, type Target } from "./resolver.js";
 import type { ModelTest } from "./service.js";
-import { LlmExists, LlmInputError, LlmInUse, LlmNotFound, LlmStoreDisabled, ROLES, type LlmStore, type Role, type StoredModel } from "./store.js";
+import { LlmExists, LlmInputError, LlmInUse, LlmNotFound, LlmStoreDisabled, ROLES, type LlmStore, type Role } from "./store.js";
 
 export interface LlmApi {
   store: LlmStore;
   resolver: Pick<ModelResolver, "resolve" | "defaults">;
   /** Runs one short call on a target (LlmService.test). */
-  test: (target: Target) => Promise<ModelTest>;
+  test: (target: Target, signal?: AbortSignal) => Promise<ModelTest>;
   /** The loaded in-process modules, which a tier override can name. */
   moduleIds: () => string[];
   /** Whether a master key is set, so keys can be stored. */
@@ -20,9 +20,6 @@ export interface LlmApi {
 }
 
 const MAX_BODY = 50_000;
-
-/** A stored model as a call target. */
-export const targetOf = (m: StoredModel): Target => ({ provider: m.provider, model: m.name, modelId: m.id, label: m.label });
 
 export function mountLlmRoutes(router: Router, api: LlmApi | undefined): void {
   const need = (handler: (api: LlmApi, req: IncomingMessage, res: ServerResponse, params: Record<string, string>) => void | Promise<void>): NodeHandler =>
@@ -57,16 +54,25 @@ export function mountLlmRoutes(router: Router, api: LlmApi | undefined): void {
     .add("POST", "/api/llm/models/:id/test", need(async (a, _req, res, { id }) => {
       const m = a.store.model(id);
       if (!m) return sendJson(res, { error: `unknown model "${id}"` }, 404);
-      sendJson(res, await a.test(targetOf(m)));
+      sendJson(res, await a.test(targetOf(m), untilClosed(res)));
     }))
     // What a role runs on now, assigned or the environment's default.
     .add("POST", "/api/llm/roles/:role/test", need(async (a, _req, res, { role }) => {
       if (!ROLES.includes(role as Role)) return sendJson(res, { error: `unknown role "${role}"` }, 404);
       const slot = role === "chat" ? { kind: "chat" as const } : role === "agent" ? { kind: "agent" as const } : { kind: "tier" as const, module: "models:test", tier: role as "standard" | "fast" };
-      sendJson(res, await a.test(a.resolver.resolve(slot)));
+      sendJson(res, await a.test(a.resolver.resolve(slot), untilClosed(res)));
     }))
     .add("GET", "/api/llm/assignments", need((a, _req, res) => sendJson(res, assignments(a))))
     .add("PUT", "/api/llm/assignments", write((a, body, res) => (a.store.setAssignments(body), sendJson(res, assignments(a)))));
+}
+
+/** A signal that aborts when the client goes away before its answer was sent (a test then frees its slot). */
+function untilClosed(res: ServerResponse): AbortSignal {
+  const ac = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) ac.abort();
+  });
+  return ac.signal;
 }
 
 /** Maps the store's errors to their status codes. */

@@ -4,7 +4,8 @@
  * run, so a changed assignment applies to the next one without a restart.
  */
 import { LlmError } from "@friday/sdk";
-import { BUILTIN_PROVIDER, type LlmStore, type Role, type Tier } from "./store.js";
+import { chatSettings, llmSettings } from "../config.js";
+import { BUILTIN_PROVIDER, type LlmStore, type Role, type StoredModel, type Tier } from "./store.js";
 
 /** Where a call goes: a provider id and the provider's model name. */
 export interface Target {
@@ -28,14 +29,19 @@ export interface EnvModels {
   chat?: string;
 }
 
+/** The environment's models, with config.ts's defaults; `fast` and `chat` only when their own variables are set. */
 export function envModels(env: Record<string, string | undefined>): EnvModels {
-  const out: EnvModels = { text: env.FRIDAY_TEXT_MODEL || "gemini-flash-latest" };
-  if (env.FRIDAY_TEXT_MODEL_FAST) out.fast = env.FRIDAY_TEXT_MODEL_FAST;
-  if (env.FRIDAY_CHAT_MODEL) out.chat = env.FRIDAY_CHAT_MODEL;
+  const settings = llmSettings(env);
+  const out: EnvModels = { text: settings.textModel };
+  if (env.FRIDAY_TEXT_MODEL_FAST) out.fast = settings.textModelFast;
+  if (env.FRIDAY_CHAT_MODEL) out.chat = chatSettings(env).chatModel;
   return out;
 }
 
 const builtin = (model: string): Target => ({ provider: BUILTIN_PROVIDER, model, label: model });
+
+/** A stored model as a call target. */
+export const targetOf = (m: StoredModel): Target => ({ provider: m.provider, model: m.name, modelId: m.id, label: m.label });
 
 export class ModelResolver {
   constructor(
@@ -56,11 +62,15 @@ export class ModelResolver {
     return this.stored(own("fast")) ?? this.stored(a.roles.fast) ?? (this.env.fast ? builtin(this.env.fast) : standard());
   }
 
-  /** What each role resolves to without assignments, for the Models page. */
+  /**
+   * What each role runs on while it has no assignment of its own, for the Models page: the environment's model, except
+   * that `fast` without FRIDAY_TEXT_MODEL_FAST follows whatever `standard` runs on, assigned or not.
+   */
   defaults(): Record<Role, Target> {
+    const roles = this.store.assignments().roles;
     return {
       standard: builtin(this.env.text),
-      fast: builtin(this.env.fast ?? this.env.text),
+      fast: this.env.fast ? builtin(this.env.fast) : (this.stored(roles.standard) ?? builtin(this.env.text)),
       chat: builtin(this.env.chat ?? this.env.text),
       agent: builtin(this.env.text),
     };
@@ -71,6 +81,6 @@ export class ModelResolver {
     if (!id) return undefined;
     const m = this.store.model(id);
     if (!m) throw new LlmError("unavailable", `model "${id}" no longer exists`);
-    return { provider: m.provider, model: m.name, modelId: m.id, label: m.label };
+    return targetOf(m);
   }
 }

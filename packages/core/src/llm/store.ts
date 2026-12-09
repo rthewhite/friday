@@ -6,6 +6,7 @@
  * leaves the store only through `apiKey(id)`, which the adapter calls per request.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { LlmError } from "@friday/sdk";
 import { decrypt, encrypt } from "../secrets/crypto.js";
 
 export const BUILTIN_PROVIDER = "gemini";
@@ -66,7 +67,8 @@ export class LlmStoreDisabled extends Error {
 }
 
 const PROVIDER_ID = /^[a-z][a-z0-9-]{0,31}$/;
-const MODEL_ID = /^[a-z][a-z0-9-]{0,39}$/;
+/** A model id; agents' definitions check the same rule. */
+export const MODEL_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const MODULE_ID = /^[a-z][a-z0-9_-]{0,63}$/;
 
 interface ProviderRow {
@@ -203,6 +205,8 @@ export function parseAssignments(input: unknown): Assignments {
 export interface LlmStoreOptions {
   /** The built-in Gemini provider's limit (FRIDAY_LLM_CONCURRENCY). */
   geminiConcurrency: number;
+  /** Whether GEMINI_API_KEY resolves now, for the built-in provider's `hasKey`; true when not given. */
+  geminiHasKey?: () => boolean;
   now?: () => Date;
 }
 
@@ -244,6 +248,11 @@ export class LlmStore {
     if (id === BUILTIN_PROVIDER) throw new LlmInputError("the built-in Gemini provider can't be changed; its key is GEMINI_API_KEY and its limit FRIDAY_LLM_CONCURRENCY");
     if (!this.provider(id)) throw new LlmNotFound(`unknown provider "${id}"`);
     const p = parseProvider(input, id);
+    // A stored key never follows the base URL to another host unseen: moving it needs the key typed again, or removed.
+    const before = this.provider(id)!;
+    if (before.hasKey && p.apiKey === undefined && hostOf(before.baseUrl!) !== hostOf(p.baseUrl)) {
+      throw new LlmInputError("the base URL moves to another host, so the stored API key is not sent there: enter the key again, or remove it");
+    }
     // A typed key is sealed before anything changes, so a missing master key leaves the provider as it was.
     const key = typeof p.apiKey === "string" ? this.seal(id, p.apiKey) : undefined;
     const at = this.now().toISOString();
@@ -273,7 +282,12 @@ export class LlmStore {
   apiKey(id: string): string | undefined {
     const row = this.db.prepare("SELECT api_key, api_key_iv, api_key_tag FROM llm_providers WHERE id = ?").get(id) as Pick<ProviderRow, "api_key" | "api_key_iv" | "api_key_tag"> | undefined;
     if (!row?.api_key || !row.api_key_iv || !row.api_key_tag || !this.masterKey) return undefined;
-    return decrypt(this.masterKey, `llm:${id}`, "apiKey", { ciphertext: Buffer.from(row.api_key), iv: Buffer.from(row.api_key_iv), tag: Buffer.from(row.api_key_tag) });
+    try {
+      return decrypt(this.masterKey, `llm:${id}`, "apiKey", { ciphertext: Buffer.from(row.api_key), iv: Buffer.from(row.api_key_iv), tag: Buffer.from(row.api_key_tag) });
+    } catch {
+      // Another master key sealed it: say so, instead of a server that looks unreachable (and is retried).
+      throw new LlmError("unavailable", `the stored API key of provider "${id}" can't be decrypted (was FRIDAY_MASTER_KEY changed?); enter it again on System > Models`);
+    }
   }
 
   // --- Models --------------------------------------------------------------------------------------------
@@ -374,7 +388,7 @@ export class LlmStore {
 
   private read() {
     if (this.cache) return this.cache;
-    const builtin: StoredProvider = { id: BUILTIN_PROVIDER, label: "Gemini", kind: "gemini", concurrency: this.opts.geminiConcurrency, hasKey: true, builtin: true };
+    const builtin: StoredProvider = { id: BUILTIN_PROVIDER, label: "Gemini", kind: "gemini", concurrency: this.opts.geminiConcurrency, hasKey: this.opts.geminiHasKey?.() ?? true, builtin: true };
     const rows = this.db.prepare("SELECT * FROM llm_providers ORDER BY id").all() as unknown as ProviderRow[];
     const providers: StoredProvider[] = [
       builtin,
@@ -409,6 +423,12 @@ export class LlmStore {
     return this.cache;
   }
 }
+
+/** A base URL's protocol, host and port, which a stored key is tied to. */
+const hostOf = (url: string) => {
+  const u = new URL(url);
+  return `${u.protocol}//${u.host}`;
+};
 
 /** "a", "a and b", "a, b and c". */
 function list(items: string[]): string {

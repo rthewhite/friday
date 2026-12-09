@@ -147,10 +147,18 @@ async function removeModel() {
     await load();
   });
 }
-/** The Everyone checkbox saves at once. */
-const setEveryone = (m: Model, everyone: boolean) =>
+/**
+ * The Everyone checkbox saves at once. A refused save puts the box back: its bound value never changed, so Vue would
+ * leave the box showing what was not saved.
+ */
+const setEveryone = (m: Model, box: HTMLInputElement) =>
   run(`everyone:${m.id}`, async () => {
-    await api(`/api/llm/models/${encodeURIComponent(m.id)}`, { method: "PUT", json: { ...modelBody(modelDraft(m)), everyone } });
+    try {
+      await api(`/api/llm/models/${encodeURIComponent(m.id)}`, { method: "PUT", json: { ...modelBody(modelDraft(m)), everyone: box.checked } });
+    } catch (e) {
+      box.checked = m.everyone;
+      throw e;
+    }
     await load();
   });
 const testModel = (m: Model) =>
@@ -201,7 +209,7 @@ const modelOptions = computed(() => models.value.map((m) => ({ id: m.id, text: `
         <template #cell-name="{ row }"><code class="font-mono text-xs">{{ (row as Model).name }}</code></template>
         <template #cell-everyone="{ row }">
           <label class="flex items-center gap-2 text-sm" @click.stop>
-            <input type="checkbox" class="accent-f-accent" :checked="(row as Model).everyone" :disabled="busy !== null" :aria-label="`Everyone may use ${(row as Model).label}`" @change="setEveryone(row as Model, ($event.target as HTMLInputElement).checked)" />
+            <input type="checkbox" class="accent-f-accent" :checked="(row as Model).everyone" :disabled="busy !== null" :aria-label="`Everyone may use ${(row as Model).label}`" @change="setEveryone(row as Model, $event.target as HTMLInputElement)" />
           </label>
         </template>
         <template #cell-test="{ row }">

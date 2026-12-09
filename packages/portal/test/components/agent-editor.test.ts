@@ -90,6 +90,20 @@ describe("AgentEditor: model (llm-providers)", () => {
     expect(w.text()).toContain("no longer available to you");
   });
 
+  it("when the models can't be loaded, the agent's model isn't marked unavailable", async () => {
+    const fake = fakeApi({
+      "GET /api/agents/tools": { tools: [] },
+      "GET /api/agents/models": () => { throw new Error("503 model settings are not available"); },
+      "GET /api/agents/weekly-review": { ...created, model: "qwen-14b", lastRun: null, nextRunAt: null, pendingActions: 0 },
+      "GET /api/agents/weekly-review/runs": { runs: [] },
+    });
+    api.impl = fake.api;
+    const router = await routerAt("/agents/weekly-review");
+    const w = mount(AgentEditor, { props: { name: "weekly-review" }, global: { plugins: [router], stubs: { teleport: true } } });
+    await flushPromises();
+    expect(w.text()).not.toContain("no longer available to you");
+  });
+
   it("a run's estimated tokens are marked with ~", async () => {
     const run = { id: "r1", agent: "weekly-review", trigger: "portal", request: null, startedAt: "2026-12-09T10:00:00Z", endedAt: "2026-12-09T10:01:00Z", outcome: "ok", error: null, summary: "Done", toolCalls: 1, tokens: 1234, tokensEstimated: true, conversationId: null };
     const fake = fakeApi({

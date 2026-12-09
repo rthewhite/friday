@@ -1,6 +1,8 @@
 /** LlmStore (llm-providers): providers with encrypted keys, models, assignments. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { LlmError } from "@friday/sdk";
 import { LlmExists, LlmInputError, LlmInUse, LlmNotFound, LlmStore, LlmStoreDisabled } from "../src/llm/store.js";
 import { llmStore } from "./llm-fixture.js";
 
@@ -71,6 +73,37 @@ test("provider validation, a taken id, a changed id and an unknown id", () => {
   assert.throws(() => store.updateProvider("gpu-box", { ...gpuBox, id: "other" }), /cannot be changed/);
   assert.throws(() => store.updateProvider("nope", gpuBox), LlmNotFound);
   assert.throws(() => store.removeProvider("nope"), LlmNotFound);
+});
+
+test("a key doesn't follow the base URL to another host: refused without a new key, saved with one or with the key removed", () => {
+  const { store } = llmStore();
+  const openai = { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1" };
+  store.createProvider({ ...openai, apiKey: "sk-real" });
+  const moved = { ...openai, baseUrl: "http://192.168.1.99/v1" };
+  assert.throws(() => store.updateProvider("openai", moved), (e: Error) => e instanceof LlmInputError && /enter the key again, or remove it/.test(e.message));
+  assert.equal(store.provider("openai")!.baseUrl, "https://api.openai.com/v1", "nothing changed");
+  assert.equal(store.updateProvider("openai", { ...openai, baseUrl: "https://api.openai.com/v2" }).baseUrl, "https://api.openai.com/v2", "same host: the key stays");
+  assert.equal(store.updateProvider("openai", { ...moved, apiKey: "sk-other" }).hasKey, true);
+  assert.equal(store.apiKey("openai"), "sk-other");
+  assert.equal(store.updateProvider("openai", { ...openai, apiKey: "" }).hasKey, false);
+  assert.equal(store.updateProvider("openai", moved).baseUrl, "http://192.168.1.99/v1", "without a key the URL may move freely");
+});
+
+test("the built-in provider lists whether GEMINI_API_KEY is set", () => {
+  const { db } = llmStore();
+  let key = "";
+  const store = new LlmStore(db, undefined, { geminiConcurrency: 2, geminiHasKey: () => !!key });
+  assert.equal(store.provider("gemini")!.hasKey, false);
+  key = "AIza-x";
+  store.createProvider(gpuBox); // any write drops the cache
+  assert.equal(store.provider("gemini")!.hasKey, true);
+});
+
+test("a key sealed with another master key fails as unavailable, saying to enter it again", () => {
+  const { db, store } = llmStore();
+  store.createProvider({ ...gpuBox, apiKey: "sk-x" });
+  const rotated = new LlmStore(db, randomBytes(32), { geminiConcurrency: 2 });
+  assert.throws(() => rotated.apiKey("gpu-box"), (e: Error) => e instanceof LlmError && e.kind === "unavailable" && /can't be decrypted .*enter it again/.test(e.message));
 });
 
 // --- 1.3 Models -------------------------------------------------------------------------------------------

@@ -54,8 +54,12 @@ function fill(a: Agent) {
   };
 }
 
+/** Whether the models the user may pick were loaded; without them nothing is marked unavailable. */
+const modelsLoaded = ref(false);
 /** The agent's stored model when the user may no longer pick it (an admin unshared it), so it isn't cleared unseen. */
-const unavailableModel = computed(() => (draft.value.model && !models.value.models.some((m) => m.id === draft.value.model) ? draft.value.model : null));
+const unavailableModel = computed(() =>
+  modelsLoaded.value && draft.value.model && !models.value.models.some((m) => m.id === draft.value.model) ? draft.value.model : null,
+);
 
 const toolNames = computed(() => tools.value.map((t) => t.name));
 const matchesOf = (pattern: string) => matching(pattern, toolNames.value);
@@ -63,8 +67,13 @@ const matchesOf = (pattern: string) => matching(pattern, toolNames.value);
 async function load() {
   try {
     tools.value = (await api<{ tools: AgentTool[] }>("/api/agents/tools")).tools;
-    // Without model settings (an older core) the editor still works, with only the default.
-    models.value = await api<AgentModels>("/api/agents/models").catch(() => ({ models: [], default: null }));
+    // Without model settings (an older core, a failed request) the editor still works, with only the default.
+    try {
+      models.value = await api<AgentModels>("/api/agents/models");
+      modelsLoaded.value = true;
+    } catch {
+      models.value = { models: [], default: null };
+    }
     if (!adding.value) {
       const a = await api<Agent>(`/api/agents/${encodeURIComponent(props.name)}`);
       if (!busy.value) fill(a);
@@ -251,7 +260,7 @@ const canSave = computed(() => (!adding.value || draft.value.name.trim() !== "")
             <option v-for="m in models.models" :key="m.id" :value="m.id">{{ m.label }} ({{ m.providerLabel }})</option>
             <option v-if="unavailableModel" :value="unavailableModel">{{ unavailableModel }} (not available to you)</option>
           </select>
-          <span v-if="unavailableModel" class="text-xs text-f-warning">This model is no longer available to you, so runs will fail until you pick another.</span>
+          <span v-if="unavailableModel" class="text-xs text-f-warning">This model is no longer available to you: its runs fail, and changes can only be saved once you pick another model.</span>
         </label>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label v-for="(b, key) in BUDGETS" :key="key" class="flex flex-col gap-1 text-sm">

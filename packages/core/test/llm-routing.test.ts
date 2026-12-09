@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { LlmError } from "@friday/sdk";
 import { ProviderPool } from "../src/llm/pool.js";
 import { envModels, ModelResolver } from "../src/llm/resolver.js";
-import { LlmService } from "../src/llm/service.js";
+import { LlmService, TEST_TIMEOUT_MS } from "../src/llm/service.js";
 import { ProviderError, type ChatModel, type ChatRequest, type ModelEnd } from "../src/llm/types.js";
 import { llmStore } from "./llm-fixture.js";
 
@@ -123,6 +123,25 @@ test("a model test of an unreachable server answers with the error instead of re
   const t = setup(fakeModel("gpu-box", async () => { throw new ProviderError("transient", "network", "connect ECONNREFUSED"); }));
   const r = await t.llm.test(qwen);
   assert.deepEqual(r, { ok: false, kind: "unavailable", message: "model unreachable: connect ECONNREFUSED" });
+});
+
+test("a model test makes one attempt only, with a short limit, and stops when its caller goes away", async () => {
+  const t = setup(fakeModel("gpu-box", async () => { throw new ProviderError("transient", "503", "busy"); }));
+  const r = await t.llm.test(qwen);
+  assert.deepEqual([r.ok, t.local.requests.length], [false, 1], "a 503 is not retried");
+  assert.match(t.lines[0], /\(1 attempt: 503\)$/);
+
+  const slow = setup(fakeModel("gpu-box", hang));
+  const ac = new AbortController();
+  const pending = slow.llm.test(qwen, ac.signal);
+  await new Promise((r) => setImmediate(r));
+  ac.abort();
+  assert.deepEqual(await pending, { ok: false, kind: "cancelled", message: "text generation was cancelled" });
+  // The slot is free again: gpu-box (concurrency 1) takes the next call at once.
+  slow.store.setAssignments({ roles: { standard: "qwen-14b" } });
+  const next = slow.llm.forOwner("brain").generate({ prompt: "p", timeoutMs: 20 }).catch((e) => e);
+  assert.match(String((await next).message), /timed out after 20 ms/, "it reached the model instead of waiting for the slot");
+  assert.equal(TEST_TIMEOUT_MS, 30_000);
 });
 
 test("a model test takes a slot of its provider like any other call", async () => {

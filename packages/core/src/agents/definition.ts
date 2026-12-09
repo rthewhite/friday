@@ -3,6 +3,7 @@
  * the tools an agent gets from the registry (`resolveTools`). A future `create_agent` tool validates here too.
  */
 import { DEFAULT_TIME_ZONE, nextCronRun, type CallUser, type ToolRegistry } from "@friday/sdk";
+import { MODEL_ID } from "../llm/store.js";
 
 export type ToolMode = "auto" | "approve";
 
@@ -51,7 +52,6 @@ export const MAX_TOOL_ENTRIES = 50;
 const NAME = /^[a-z][a-z0-9-]*$/;
 /** Path segments of /api/agents and /agents that an agent's name would shadow. */
 const RESERVED_NAMES = ["tools", "runs", "actions", "models", "new"];
-const MODEL_ID = /^[a-z][a-z0-9-]{0,39}$/;
 /** Tool-name characters (as sanitized for Gemini) plus `*`. */
 const PATTERN = /^[A-Za-z0-9_.:*-]{1,128}$/;
 

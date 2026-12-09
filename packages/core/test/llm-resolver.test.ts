@@ -78,3 +78,18 @@ test("defaults name what each role resolves to from the environment", () => {
   const d = resolver.defaults();
   assert.deepEqual([d.standard.model, d.fast.model, d.chat.model, d.agent.model], ["flash", "flash", "pro", "flash"]);
 });
+
+test("the fast default follows the standard assignment, as fast calls do, unless FRIDAY_TEXT_MODEL_FAST is set", () => {
+  const { store, resolver } = setup({ FRIDAY_TEXT_MODEL: "flash" });
+  store.setAssignments({ roles: { standard: "qwen-14b" } });
+  assert.deepEqual(at(resolver.defaults().fast), at(resolver.resolve({ kind: "tier", module: "any", tier: "fast" })));
+  assert.equal(at(resolver.defaults().fast), "gpu-box/qwen3:14b");
+  const withFast = setup({ FRIDAY_TEXT_MODEL: "flash", FRIDAY_TEXT_MODEL_FAST: "flash-lite" });
+  withFast.store.setAssignments({ roles: { standard: "qwen-14b" } });
+  assert.equal(at(withFast.resolver.defaults().fast), "gemini/flash-lite");
+});
+
+test("the environment defaults are config.ts's", () => {
+  assert.deepEqual(envModels({}), { text: "gemini-flash-latest" });
+  assert.deepEqual(envModels({ FRIDAY_TEXT_MODEL: "a", FRIDAY_TEXT_MODEL_FAST: "b", FRIDAY_CHAT_MODEL: "c" }), { text: "a", fast: "b", chat: "c" });
+});

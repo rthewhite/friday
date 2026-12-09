@@ -83,6 +83,15 @@ describe("ModelsPage: models", () => {
     expect(calls.find((c) => c.method === "PUT")?.json).toEqual({ id: "qwen-14b", provider: "gpu-box", name: "qwen3:14b", label: "Qwen 14B", everyone: true });
   });
 
+  it("a refused Everyone save puts the checkbox back and shows why", async () => {
+    const { w } = await page({ "PUT /api/llm/models/qwen-14b": () => { throw new Error("unknown provider \"gpu-box\""); } });
+    const box = w.find('input[aria-label="Everyone may use Qwen 14B"]');
+    await box.setValue(true);
+    await flushPromises();
+    expect((box.element as HTMLInputElement).checked).toBe(false);
+    expect(w.text()).toContain('unknown provider "gpu-box"');
+  });
+
   it("Test shows the result in the row, for a working and an unreachable model", async () => {
     let ok = true;
     const { w } = await page({

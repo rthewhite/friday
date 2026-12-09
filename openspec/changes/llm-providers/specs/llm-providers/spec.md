@@ -16,7 +16,7 @@ Core SHALL store model providers in `friday.db`. A provider SHALL have:
 - an optional `apiKey`;
 - a `concurrency`: 1 to 16 (default 1), the number of model calls that may run on it at once.
 
-An `apiKey` SHALL be encrypted with `FRIDAY_MASTER_KEY` as configuration secrets are, and SHALL never be returned by any API. A provider SHALL be listed with `hasKey` instead. Saving a provider without a key value SHALL keep its stored key, and an explicit empty key SHALL remove it. A new key value without a master key SHALL be refused, while providers without a key keep working.
+An `apiKey` SHALL be encrypted with `FRIDAY_MASTER_KEY` as configuration secrets are, and SHALL never be returned by any API. A provider SHALL be listed with `hasKey` instead. Saving a provider without a key value SHALL keep its stored key, and an explicit empty key SHALL remove it. A save that moves the base URL to another protocol, host or port SHALL be refused while a key is stored, unless it gives a new key or removes the key, so a stored key is never sent to a host it wasn't entered for. A new key value without a master key SHALL be refused, while providers without a key keep working. A stored key that can't be decrypted (the master key changed) SHALL make the provider's calls fail with `unavailable` and a message saying the key must be entered again, without retries.
 
 Core SHALL also list a built-in provider `gemini` of kind `gemini`, which uses the Gemini API key resolved from core's configuration (as specified in `secret-management`) and the concurrency `FRIDAY_LLM_CONCURRENCY`. The built-in provider SHALL NOT be changed or removed.
 
@@ -27,6 +27,10 @@ Core SHALL also list a built-in provider `gemini` of kind `gemini`, which uses t
 #### Scenario: A key is write-only
 - **WHEN** an admin adds a provider with an API key, and later saves it again with only a new label
 - **THEN** listings show `hasKey: true` and never the key, and the stored key is unchanged
+
+#### Scenario: A key doesn't follow the URL to another host
+- **WHEN** a provider with a stored key is saved with its base URL moved from `https://api.openai.com/v1` to `http://192.168.1.99/v1`, and no key
+- **THEN** the save is refused with a message to enter the key again or remove it, and nothing changes; with a new key, or with the key removed, it is saved
 
 #### Scenario: No master key
 - **WHEN** `FRIDAY_MASTER_KEY` is not set and an admin saves a provider with an API key

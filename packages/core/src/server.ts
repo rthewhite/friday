@@ -124,7 +124,7 @@ promptContext.setAccessCheck((owner, u) => access.allowsModule(owner, u));
 // Text models (llm-providers): providers, models and assignments that admins manage in the portal; each call goes to
 // its resolved model, with one adapter and one bound per provider. Unassigned roles keep the environment's models on
 // the built-in Gemini provider (GEMINI_API_KEY, FRIDAY_LLM_CONCURRENCY).
-const llmStore = new LlmStore(db, masterKey, { geminiConcurrency: settings.llmConcurrency });
+const llmStore = new LlmStore(db, masterKey, { geminiConcurrency: settings.llmConcurrency, geminiHasKey: () => !!geminiKey() });
 const modelResolver = new ModelResolver(llmStore, envModels(process.env));
 const providerPool = new ProviderPool({ store: llmStore, gemini: { model: new GeminiAdapter(geminiKey), concurrency: settings.llmConcurrency } });
 const llm = new LlmService({
@@ -220,7 +220,7 @@ const chat = new ChatEngine({
 
 const server = createServer(createApp({ registry, host, mcp, mcpStore, remote, access, webDir: settings.webDir, configStore, keys, devices, deviceSessions, deviceLinks, alerts, env: process.env, jobs, conversations, chat, onConfigChange: followTimezone(jobs),
   agents: { agents: agentStore, runs: agentRuns, runtime: agentRuntime, registry, nextRun: (name) => jobs.nextRunAt(agentJob(name)), models: llmStore, agentDefault: () => modelResolver.resolve({ kind: "agent" }) },
-  llm: { store: llmStore, resolver: modelResolver, test: (target) => llm.test(target), moduleIds: () => host.loaded().map((m) => m.id), keysEnabled: masterKey !== undefined },
+  llm: { store: llmStore, resolver: modelResolver, test: (target, signal) => llm.test(target, signal), moduleIds: () => host.loaded().map((m) => m.id), keysEnabled: masterKey !== undefined },
   oauth: { store: oauthStore, requests: oauthRequests, flow: new OAuthFlow({ store: oauthStore, requests: oauthRequests }), publicUrl },
   auth: { auth: browserAuth, users, sessions, oidc, publicUrl: authPublicUrl, onDisabled: (id) => userConnections.closeUser(id) } }));
 attachAudioWs(server, { registry, conversations, geminiKey, promptContext, devices, deviceSessions, alerts, auth: browserAuth, userConnections, owner: modUsers.owner });

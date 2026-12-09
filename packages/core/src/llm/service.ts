@@ -77,6 +77,9 @@ export function estimateUsage(req: Pick<ChatRequest, "system" | "messages" | "to
   return { inputTokens: Math.ceil(sent / 4), outputTokens: Math.ceil(charsOf(answer) / 4), thoughtTokens: 0 };
 }
 
+/** A model test's per-attempt limit: long enough for a cold local model to load, short enough not to hold a slot long. */
+export const TEST_TIMEOUT_MS = 30_000;
+
 /** The result of testing a model (llm-providers). */
 export type ModelTest =
   | { ok: true; model: string; durationMs: number; usage: Required<LlmUsage>; estimated: boolean }
@@ -209,10 +212,13 @@ export class LlmService {
    * Tests a model with one short call outside any module (llm-providers): a slot of its provider like any call,
    * logged under `models:test`. Never rejects: a failure is the result.
    */
-  async test(target: Target): Promise<ModelTest> {
+  async test(target: Target, signal?: AbortSignal): Promise<ModelTest> {
     const started = Date.now();
     try {
-      const { end } = await this.oneShot("models:test", { prompt: "Reply with the single word OK.", maxOutputTokens: 16 }, () => target);
+      // Short and without retries, so a hung server holds the provider's slot for at most TEST_TIMEOUT_MS; the caller's
+      // signal (the admin left the page) ends it sooner.
+      const req: LlmRequest = { prompt: "Reply with the single word OK.", maxOutputTokens: 16, timeoutMs: TEST_TIMEOUT_MS, ...(signal ? { signal } : {}) };
+      const { end } = await this.oneShot("models:test", req, () => target, { retry: false });
       return { ok: true, model: end.model, durationMs: Date.now() - started, usage: end.usage, estimated: end.estimated === true };
     } catch (e) {
       const error = e instanceof LlmError ? e : new LlmError("unavailable", message(e));
@@ -221,7 +227,7 @@ export class LlmService {
   }
 
   /** One `ctx.llm`-style call on the target `resolve` gives: slot, retries, validation and the log line. */
-  private async oneShot<T>(owner: string, req: LlmRequest, resolve: () => Target): Promise<{ result: LlmResult<T>; end: CallEnd }> {
+  private async oneShot<T>(owner: string, req: LlmRequest, resolve: () => Target, opts: { retry?: boolean } = {}): Promise<{ result: LlmResult<T>; end: CallEnd }> {
     const started = Date.now();
     let target: Target = { provider: BUILTIN_PROVIDER, model: "(unresolved)", label: "(unresolved)" };
     let attempts = 0;
@@ -239,7 +245,8 @@ export class LlmService {
             res = await this.attempt(model, target.model, req);
             break;
           } catch (e) {
-            await this.retryOrThrow(e, attempts, failed, req);
+            // Without retries every failure is the last attempt's: recorded, then thrown.
+            await this.retryOrThrow(e, opts.retry === false ? Number.POSITIVE_INFINITY : attempts, failed, req);
           }
         }
       } finally {

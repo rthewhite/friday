@@ -97,7 +97,7 @@ ALTER TABLE agent_runs ADD COLUMN tokens_estimated INTEGER NOT NULL DEFAULT 0;
   - `roles`: `{ standard, fast, chat, agent }`, each `{ model?: id, default: { provider, model } }`;
   - `modules`: `[{ module, tier, model }]`;
   - `moduleIds`: the loaded in-process modules, for the page's picker.
-- Model test: `LlmService.test(target)` sends the prompt "Reply with the single word OK." with `maxOutputTokens: 16`, logged under owner `models:test`. It answers `{ ok: true, model, durationMs, usage, estimated }` or `{ ok: false, kind, message }`.
+- Model test: `LlmService.test(target, signal)` sends the prompt "Reply with the single word OK." with `maxOutputTokens: 16`, a 30-second limit and no retries, and is aborted when the admin's request closes, so a hung server holds the provider's slot briefly at most. It is logged under owner `models:test`. It answers `{ ok: true, model, durationMs, usage, estimated }` or `{ ok: false, kind, message }`.
 - `POST /api/llm/roles/:role/test` tests what a role resolves to now, assigned or the environment's default. That covers the spec's "or the built-in default", since a default has no stored model to name.
 
 ### 7. Portal
