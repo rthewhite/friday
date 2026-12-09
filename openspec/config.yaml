@@ -43,7 +43,7 @@ context: |
   bearer only with a key), SDK Schema converted to JSON Schema, response_format json_schema strict false, max_tokens,
   stream with include_usage, tool_calls gathered by index (array position without one) and yielded at the end
   (unreadable arguments = no calls + malformed_call, or length when cut off), content_filter blocked, reasoning output
-  ignored, 429 retry-after-ms/Retry-After. Providers (llm-providers, migration 15: llm_providers, llm_models,
+  ignored, 429 retry-after-ms/Retry-After. Providers (llm-providers, migration 16: llm_providers, llm_models,
   llm_assignments slot role:<role> | module:<id>:<tier>, agents.model, agent_runs.tokens_estimated): LlmStore
   (llm/store.ts; admin-managed, cached and dropped on every write; provider api_key AES-GCM AAD llm:<id>/apiKey,
   listed as hasKey only; built-in `gemini` provider has no row, uses GEMINI_API_KEY and FRIDAY_LLM_CONCURRENCY, can't

@@ -31,7 +31,7 @@ See `proposal.md` (Why) for the motivation and the delta specs for the behaviour
 
 ## Decisions
 
-### 1. Storage: three tables and two columns in migration 15
+### 1. Storage: three tables and two columns in migration 16
 
 ```sql
 CREATE TABLE llm_providers (id TEXT PRIMARY KEY, label TEXT NOT NULL, kind TEXT NOT NULL,
@@ -128,6 +128,6 @@ Some OpenAI-compatible servers attach data to a tool call that they want back on
 
 ## Migration Plan
 
-- Migration 15 only adds tables and nullable or defaulted columns, so this deploy is not risky.
+- Migration 16 only adds tables and nullable or defaulted columns, so this deploy is not risky.
 - After deploying, nothing changes until an admin assigns a model. Every call keeps resolving to the environment models on Gemini.
 - Rollback: redeploy the previous image. It ignores the new tables and columns, and agents with a `model` simply run on `FRIDAY_TEXT_MODEL` again.
