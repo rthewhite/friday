@@ -18,7 +18,7 @@ function setup(masterKey: Buffer | undefined = randomBytes(32)) {
   const r = users.provision({ issuer: "i", subject: "s", email: "u@x", name: "U", role: "member" });
   assert.ok(r.ok);
   const sessions = new SessionStore(db, masterKey, () => now);
-  return { db, sessions, userId: r.user.id, advance: (ms: number) => (now = new Date(now.getTime() + ms)) };
+  return { db, sessions, userId: r.user.id, now: () => now, advance: (ms: number) => (now = new Date(now.getTime() + ms)) };
 }
 
 test("a session stores the token's hash, not the token, and resolves to its user", () => {
@@ -84,12 +84,13 @@ test("ending a user's sessions ends all of them; endToken ends one", () => {
 });
 
 test("a refresh token sealed with another master key can't be read", () => {
-  const { db, sessions, userId } = setup();
+  const { db, sessions, userId, now } = setup();
   const token = sessions.create(userId, "r1");
-  const other = new SessionStore(db, randomBytes(32));
+  // The same clock, or the session counts as idle for 30 days once the real date is past the fixed one.
+  const other = new SessionStore(db, randomBytes(32), now);
   const s = other.resolve(token)!;
   assert.equal(other.refreshToken(s.id), undefined);
-  const none = new SessionStore(db, undefined);
+  const none = new SessionStore(db, undefined, now);
   assert.equal(none.refreshToken(s.id), undefined);
 });
 
