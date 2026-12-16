@@ -29,6 +29,7 @@ const ASSISTANT: NavEntry[] = [
 const SYSTEM: NavEntry[] = [
   { to: "/settings/modules", label: "Modules", icon: "grid", group: "System" },
   { to: "/settings/config", label: "Configuration", icon: "settings", group: "System" },
+  { to: "/settings/models", label: "Models", icon: "server", group: "System" },
   { to: "/settings/connections", label: "Connections", icon: "link", group: "System" },
   { to: "/settings/devices", label: "Voice devices", icon: "speaker", group: "System" },
   { to: "/settings/alerts", label: "Alerts", icon: "bell", group: "System" },

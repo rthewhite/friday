@@ -31,7 +31,7 @@ See `proposal.md` (Why) for the motivation and the delta specs for the behaviour
 
 ## Decisions
 
-### 1. Storage: three tables and two columns in migration 15
+### 1. Storage: three tables and two columns in migration 16
 
 ```sql
 CREATE TABLE llm_providers (id TEXT PRIMARY KEY, label TEXT NOT NULL, kind TEXT NOT NULL,
@@ -67,6 +67,8 @@ ALTER TABLE agent_runs ADD COLUMN tokens_estimated INTEGER NOT NULL DEFAULT 0;
 - `streamCall(owner, req)` takes `req.target` instead of `req.model`. Chat and agents resolve once per turn or run (spec: a call stays on its model).
 - The log names a non-Gemini model as `<provider>/<model>`, so Gemini log lines are unchanged.
 - The agents' `Semaphore(1)` gate stays in `AgentRuntime` and wraps the call before the provider slot, as today.
+- `LlmService` still accepts a single `model` with tier names (`SingleModel`) next to `{ pool, resolve }`. It becomes a pool of one on the built-in provider, so hosts and tests without stored providers keep working unchanged.
+- `Semaphore` moves to `llm/semaphore.ts`, re-exported from `service.ts`, because the pool and the service both need it and the service imports the pool's type.
 
 *Alternative:* one `LlmService` per provider. Rejected, because the retry, logging and validation code would be shared awkwardly, and modules would need to know which service to call.
 
@@ -95,7 +97,8 @@ ALTER TABLE agent_runs ADD COLUMN tokens_estimated INTEGER NOT NULL DEFAULT 0;
   - `roles`: `{ standard, fast, chat, agent }`, each `{ model?: id, default: { provider, model } }`;
   - `modules`: `[{ module, tier, model }]`;
   - `moduleIds`: the loaded in-process modules, for the page's picker.
-- Model test: `LlmService.test(target)` sends the prompt "Reply with the single word OK." with `maxOutputTokens: 16`, logged under owner `models:test`. It answers `{ ok: true, model, durationMs, usage, estimated }` or `{ ok: false, kind, message }`.
+- Model test: `LlmService.test(target, signal)` sends the prompt "Reply with the single word OK." with `maxOutputTokens: 16`, a 30-second limit and no retries, and is aborted when the admin's request closes, so a hung server holds the provider's slot briefly at most. It is logged under owner `models:test`. It answers `{ ok: true, model, durationMs, usage, estimated }` or `{ ok: false, kind, message }`.
+- `POST /api/llm/roles/:role/test` tests what a role resolves to now, assigned or the environment's default. That covers the spec's "or the built-in default", since a default has no stored model to name.
 
 ### 7. Portal
 
@@ -110,6 +113,10 @@ ALTER TABLE agent_runs ADD COLUMN tokens_estimated INTEGER NOT NULL DEFAULT 0;
 
 `OpenAICompatibleAdapter` resolves the key once per call, and passes that value to `redact`, instead of reading it again. A key rotated during a call is still scrubbed from that call's errors. This settles the point left open by `llm-adapters`.
 
+### 9. A tool call's `extra_content` goes back with it
+
+Some OpenAI-compatible servers attach data to a tool call that they want back on the next request. Gemini's endpoint, for example, sends a thought signature as `extra_content.google.thought_signature` and refuses the next request without it. `OpenAICompatibleAdapter` keeps each call's `extra_content` as its own provider data (`adapter: "openai"`, by call id), and puts it back on that call when it builds the next request. Servers that send no such field, like Ollama and vLLM, get the same requests as before. This is within the `llm-adapters` rule that provider data belongs to the adapter that made it. Found in the 6.3 check.
+
 ## Risks / Trade-offs
 
 - [OpenAI's newest models reject `max_tokens`] → Out of scope; the brain and agents target local servers. A per-model `options` column can come later. The model test will show the 400 at once.
@@ -121,6 +128,6 @@ ALTER TABLE agent_runs ADD COLUMN tokens_estimated INTEGER NOT NULL DEFAULT 0;
 
 ## Migration Plan
 
-- Migration 15 only adds tables and nullable or defaulted columns, so this deploy is not risky.
+- Migration 16 only adds tables and nullable or defaulted columns, so this deploy is not risky.
 - After deploying, nothing changes until an admin assigns a model. Every call keeps resolving to the environment models on Gemini.
 - Rollback: redeploy the previous image. It ignores the new tables and columns, and agents with a `model` simply run on `FRIDAY_TEXT_MODEL` again.

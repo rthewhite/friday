@@ -34,6 +34,7 @@ interface AgentRow {
   updated_at: string;
   created_by: string | null;
   creator_name: string | null;
+  model: string | null;
 }
 
 /** Agents with the name of the user who created them. */
@@ -70,7 +71,7 @@ export class AgentStore {
     if (this.get(def.name)) throw new AgentExists(def.name);
     const now = this.now().toISOString();
     this.db
-      .prepare("INSERT INTO agents (name, description, instructions, schedule, enabled, startable, tools_json, budgets_json, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .prepare("INSERT INTO agents (name, description, instructions, schedule, enabled, startable, tools_json, budgets_json, model, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
       .run(def.name, ...columns(def), now, now, createdBy ?? null);
     this.emit(def.name);
     return this.get(def.name)!;
@@ -79,7 +80,7 @@ export class AgentStore {
   /** Replace a definition; undefined when there is no agent of that name. */
   update(def: AgentDefinition): StoredAgent | undefined {
     const n = this.db
-      .prepare("UPDATE agents SET description = ?, instructions = ?, schedule = ?, enabled = ?, startable = ?, tools_json = ?, budgets_json = ?, updated_at = ? WHERE name = ?")
+      .prepare("UPDATE agents SET description = ?, instructions = ?, schedule = ?, enabled = ?, startable = ?, tools_json = ?, budgets_json = ?, model = ?, updated_at = ? WHERE name = ?")
       .run(...columns(def), this.now().toISOString(), def.name).changes;
     if (!n) return undefined;
     this.emit(def.name);
@@ -105,7 +106,7 @@ export class AgentStore {
 }
 
 const columns = (d: AgentDefinition) =>
-  [d.description, d.instructions, d.schedule ?? null, d.enabled ? 1 : 0, d.startable ? 1 : 0, JSON.stringify(d.tools), JSON.stringify(d.budgets)] as const;
+  [d.description, d.instructions, d.schedule ?? null, d.enabled ? 1 : 0, d.startable ? 1 : 0, JSON.stringify(d.tools), JSON.stringify(d.budgets), d.model ?? null] as const;
 
 function toAgent(r: AgentRow): StoredAgent {
   const a: StoredAgent = {
@@ -121,6 +122,7 @@ function toAgent(r: AgentRow): StoredAgent {
     updatedAt: r.updated_at,
   };
   if (r.schedule !== null) a.schedule = r.schedule;
+  if (r.model !== null) a.model = r.model;
   return a;
 }
 
@@ -142,6 +144,8 @@ export interface AgentRun {
   summary: string | null;
   toolCalls: number;
   tokens: number;
+  /** Set when some of `tokens` were estimated: a model whose server reports no usage (llm-providers). */
+  tokensEstimated?: true;
   conversationId: string | null;
   /** Whom the run acted for: the agent's creator, however it was started; null only before an owner was recorded. */
   user: RunUser;
@@ -182,6 +186,7 @@ interface RunRow {
   summary: string | null;
   tool_calls: number;
   tokens: number;
+  tokens_estimated: number;
   conversation_id: string | null;
   user_id: string | null;
   user_name: string | null;
@@ -222,16 +227,16 @@ export class AgentRunStore {
   }
 
   /** Progress of a running run: its conversation and what it used so far. */
-  progress(id: string, p: { conversationId?: string; toolCalls: number; tokens: number }): void {
+  progress(id: string, p: { conversationId?: string; toolCalls: number; tokens: number; tokensEstimated?: boolean }): void {
     this.db
-      .prepare("UPDATE agent_runs SET conversation_id = COALESCE(?, conversation_id), tool_calls = ?, tokens = ? WHERE id = ?")
-      .run(p.conversationId ?? null, p.toolCalls, p.tokens, id);
+      .prepare("UPDATE agent_runs SET conversation_id = COALESCE(?, conversation_id), tool_calls = ?, tokens = ?, tokens_estimated = ? WHERE id = ?")
+      .run(p.conversationId ?? null, p.toolCalls, p.tokens, p.tokensEstimated ? 1 : 0, id);
   }
 
-  finish(id: string, f: { outcome: Exclude<RunOutcome, "running">; error?: string; summary?: string; toolCalls: number; tokens: number; conversationId?: string }): AgentRun | undefined {
+  finish(id: string, f: { outcome: Exclude<RunOutcome, "running">; error?: string; summary?: string; toolCalls: number; tokens: number; tokensEstimated?: boolean; conversationId?: string }): AgentRun | undefined {
     this.db
-      .prepare("UPDATE agent_runs SET ended_at = ?, outcome = ?, error = ?, summary = ?, tool_calls = ?, tokens = ?, conversation_id = COALESCE(?, conversation_id) WHERE id = ?")
-      .run(this.iso(), f.outcome, f.error ?? null, f.summary ?? null, f.toolCalls, f.tokens, f.conversationId ?? null, id);
+      .prepare("UPDATE agent_runs SET ended_at = ?, outcome = ?, error = ?, summary = ?, tool_calls = ?, tokens = ?, tokens_estimated = MAX(tokens_estimated, ?), conversation_id = COALESCE(?, conversation_id) WHERE id = ?")
+      .run(this.iso(), f.outcome, f.error ?? null, f.summary ?? null, f.toolCalls, f.tokens, f.tokensEstimated ? 1 : 0, f.conversationId ?? null, id);
     const run = this.get(id);
     if (run) this.prune(run.agent);
     return run;
@@ -352,6 +357,7 @@ const toRun = (r: RunRow): AgentRun => ({
   summary: r.summary,
   toolCalls: r.tool_calls,
   tokens: r.tokens,
+  ...(r.tokens_estimated ? { tokensEstimated: true as const } : {}),
   conversationId: r.conversation_id,
   user: r.user_id && r.user_name !== null ? { id: r.user_id, name: r.user_name } : null,
 });

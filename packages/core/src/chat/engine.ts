@@ -11,6 +11,7 @@
 import { LlmError, type CallUser, type ToolRegistry } from "@friday/sdk";
 import type { ConversationRecorder } from "../conversations/recorder.js";
 import type { ConversationStore } from "../conversations/store.js";
+import type { Target } from "../llm/resolver.js";
 import type { LlmService } from "../llm/service.js";
 import { runToolLoop, type LoopCall as Call } from "../llm/tool-loop.js";
 import type { ChatMessage as ModelMessage } from "../llm/types.js";
@@ -34,8 +35,11 @@ export interface ChatEngineOptions {
   store: ConversationStore;
   registry: ToolRegistry;
   llm: Pick<LlmService, "streamCall">;
-  /** The chat model (FRIDAY_CHAT_MODEL, falling back to the text model). */
-  model: string;
+  /**
+   * The chat model now: the `chat` assignment, else FRIDAY_CHAT_MODEL, else FRIDAY_TEXT_MODEL (llm-providers). Called
+   * once when a turn starts; every model call of the turn uses that model.
+   */
+  target: () => Target;
   /**
    * The chat system prompt (shared base, chat part, module context for the turn's user). Built once when a turn
    * starts and used for every model call of that turn.
@@ -123,11 +127,19 @@ export class ChatTurn {
     };
     const id = this.conversationId;
     emit({ event: "start", data: { conversationId: id } });
+    // The turn's model, resolved once: every model call of the turn stays on it.
+    let target: Target;
+    try {
+      target = this.opts.target();
+    } catch (e) {
+      const err = e instanceof LlmError ? e : new LlmError("unavailable", e instanceof Error ? e.message : String(e));
+      return this.fail(emit, err.kind, err.message);
+    }
     try {
       const { outcome, state } = await runToolLoop({
         llm: this.opts.llm,
         owner: "chat",
-        model: this.opts.model,
+        target,
         system: this.opts.system(this.user),
         messages: this.history(),
         tools: this.opts.registry.declarations("chat", this.user),

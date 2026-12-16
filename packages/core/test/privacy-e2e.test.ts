@@ -74,7 +74,7 @@ async function household() {
       const runtime = new AgentRuntime({ agents, runs, registry, conversations: store!, llm: fakeStream({ chunks: [text("done")] }).llm, model: "m", timezone: () => "Europe/Amsterdam", toolTimeoutMs: 1000, log: quiet });
       return {
         conversations: store,
-        chat: new ChatEngine({ store: store!, registry, llm: chatModel.llm, model: "m", system: () => "P", toolTimeoutMs: 1000, log: quiet }),
+        chat: new ChatEngine({ store: store!, registry, llm: chatModel.llm, target: () => ({ provider: "gemini", model: "m", label: "m" }), system: () => "P", toolTimeoutMs: 1000, log: quiet }),
         agents: { agents, runs, runtime, registry, nextRun: () => null },
       };
     },

@@ -5,8 +5,8 @@ import { useRouter } from "vue-router";
 import { PageLayout, Button, Card, Input, DataTable, StatusDot, Badge, Chip, Drawer, Icon, formatDateTime, type Column } from "@friday/portal-ui";
 import { api } from "../composables/useApi.js";
 import {
-  BUDGETS, actionTone, agentStatus, describeSchedule, matching, outcomeTone, runDuration,
-  type Agent, type AgentAction, type AgentRun, type AgentTool, type Budgets, type ToolEntry,
+  BUDGETS, actionTone, agentStatus, defaultModelLabel, describeSchedule, matching, outcomeTone, runDuration,
+  type Agent, type AgentAction, type AgentModels, type AgentRun, type AgentTool, type Budgets, type ToolEntry,
 } from "../lib/agents.js";
 
 const props = defineProps<{ name: string }>();
@@ -16,6 +16,7 @@ const router = useRouter();
 const adding = computed(() => props.name === "new");
 const agent = ref<Agent | null>(null);
 const tools = ref<AgentTool[]>([]);
+const models = ref<AgentModels>({ models: [], default: null });
 const runs = ref<AgentRun[]>([]);
 const error = ref<string | null>(null);
 const notice = ref<string | null>(typeof history.state?.notice === "string" ? history.state.notice : null);
@@ -33,6 +34,8 @@ const blank = () => ({
   startable: false,
   tools: [] as ToolEntry[],
   budgets: Object.fromEntries(Object.entries(BUDGETS).map(([k, b]) => [k, b.default])) as unknown as Budgets,
+  /** A model id; "" is the default. */
+  model: "",
 });
 const draft = ref(blank());
 
@@ -47,8 +50,16 @@ function fill(a: Agent) {
     startable: a.startable,
     tools: a.tools.map((t) => ({ ...t })),
     budgets: { ...a.budgets },
+    model: a.model ?? "",
   };
 }
+
+/** Whether the models the user may pick were loaded; without them nothing is marked unavailable. */
+const modelsLoaded = ref(false);
+/** The agent's stored model when the user may no longer pick it (an admin unshared it), so it isn't cleared unseen. */
+const unavailableModel = computed(() =>
+  modelsLoaded.value && draft.value.model && !models.value.models.some((m) => m.id === draft.value.model) ? draft.value.model : null,
+);
 
 const toolNames = computed(() => tools.value.map((t) => t.name));
 const matchesOf = (pattern: string) => matching(pattern, toolNames.value);
@@ -56,6 +67,13 @@ const matchesOf = (pattern: string) => matching(pattern, toolNames.value);
 async function load() {
   try {
     tools.value = (await api<{ tools: AgentTool[] }>("/api/agents/tools")).tools;
+    // Without model settings (an older core, a failed request) the editor still works, with only the default.
+    try {
+      models.value = await api<AgentModels>("/api/agents/models");
+      modelsLoaded.value = true;
+    } catch {
+      models.value = { models: [], default: null };
+    }
     if (!adding.value) {
       const a = await api<Agent>(`/api/agents/${encodeURIComponent(props.name)}`);
       if (!busy.value) fill(a);
@@ -91,6 +109,7 @@ function body() {
     startable: d.startable,
     tools: d.tools.filter((t) => t.pattern.trim()).map((t) => ({ pattern: t.pattern.trim(), mode: t.mode })),
     budgets: d.budgets,
+    model: d.model || null,
   };
 }
 
@@ -234,6 +253,15 @@ const canSave = computed(() => (!adding.value || draft.value.name.trim() !== "")
           <label class="flex items-center gap-2"><input v-model="draft.enabled" type="checkbox" class="accent-f-accent" />Enabled</label>
           <label class="flex items-center gap-2"><input v-model="draft.startable" type="checkbox" class="accent-f-accent" />Can be started by voice and chat</label>
         </div>
+        <label class="flex flex-col gap-1 text-sm">
+          <span class="text-f-text-muted">Model</span>
+          <select v-model="draft.model" aria-label="Model" class="surface-inset px-3 py-2 text-f-text outline-none focus:border-f-accent">
+            <option value="">{{ defaultModelLabel(models) }}</option>
+            <option v-for="m in models.models" :key="m.id" :value="m.id">{{ m.label }} ({{ m.providerLabel }})</option>
+            <option v-if="unavailableModel" :value="unavailableModel">{{ unavailableModel }} (not available to you)</option>
+          </select>
+          <span v-if="unavailableModel" class="text-xs text-f-warning">This model is no longer available to you: its runs fail, and changes can only be saved once you pick another model.</span>
+        </label>
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label v-for="(b, key) in BUDGETS" :key="key" class="flex flex-col gap-1 text-sm">
             <span class="text-f-text-muted">{{ b.label }} per run ({{ b.min }}–{{ b.max }})</span>
@@ -306,7 +334,7 @@ const canSave = computed(() => (!adding.value || draft.value.name.trim() !== "")
         <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
           <template v-if="openRun.request"><dt class="text-f-text-muted">Request</dt><dd>{{ openRun.request }}</dd></template>
           <dt class="text-f-text-muted">Tool calls</dt><dd>{{ openRun.toolCalls }}<span v-if="agent"> of {{ agent.budgets.maxToolCalls }}</span></dd>
-          <dt class="text-f-text-muted">Tokens</dt><dd>{{ openRun.tokens.toLocaleString() }}<span v-if="agent"> of {{ agent.budgets.maxTokens.toLocaleString() }}</span></dd>
+          <dt class="text-f-text-muted">Tokens</dt><dd><span v-if="openRun.tokensEstimated" title="Estimated: the model's server reports no usage">~</span>{{ openRun.tokens.toLocaleString() }}<span v-if="agent"> of {{ agent.budgets.maxTokens.toLocaleString() }}</span></dd>
           <template v-if="openRun.conversationId">
             <dt class="text-f-text-muted">Transcript</dt>
             <dd><RouterLink class="text-f-accent-bright hover:underline" :to="{ path: '/conversations', query: { id: openRun.conversationId } }">Open the conversation</RouterLink></dd>

@@ -39,7 +39,7 @@ Out of scope, each a possible later change:
 
 ## Impact
 
-- Core: a new store for providers, models and assignments (migration 15: `llm_providers`, `llm_models`, `llm_assignments`; `agents.model`), a model resolver in `packages/core/src/llm/`, `LlmService` routing each call to its provider's adapter and slot, `server.ts` wiring, the admin routes under `/api/llm/`, and `GET /api/agents/models`. `api/llm` becomes an admin-only area.
+- Core: a new store for providers, models and assignments (migration 16: `llm_providers`, `llm_models`, `llm_assignments`; `agents.model`), a model resolver in `packages/core/src/llm/`, `LlmService` routing each call to its provider's adapter and slot, `server.ts` wiring, the admin routes under `/api/llm/`, and `GET /api/agents/models`. `api/llm` becomes an admin-only area.
 - Agents: `definition.ts` (`model`), `store.ts`, `runtime.ts`, `routes.ts`.
 - Portal: a new `pages/settings/ModelsPage.vue`, `router.ts`, `lib/nav.ts`, and `AgentEditor.vue`.
 - SDK and modules: no changes. Modules keep asking for a tier.

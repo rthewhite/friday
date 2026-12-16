@@ -182,19 +182,20 @@ export class GeminiAdapter implements ChatModel {
     }
     const candidate = res.candidates?.[0];
     const model = res.modelVersion || req.model;
-    const usage = usageOf(res.usageMetadata);
-    throwIfBlocked({ blockReason: res.promptFeedback?.blockReason, finishReason: candidate?.finishReason }, model, usage);
+    // Usage only when Gemini reported it; LlmService estimates it otherwise.
+    const usage = res.usageMetadata ? usageOf(res.usageMetadata) : undefined;
+    throwIfBlocked({ blockReason: res.promptFeedback?.blockReason, finishReason: candidate?.finishReason }, model, usage ?? usageOf(undefined));
     const text = (candidate?.content?.parts ?? [])
       .filter((p) => typeof p.text === "string" && !p.thought)
       .map((p) => p.text)
       .join("");
-    return { ...finishOf(candidate?.finishReason), model, usage, message: { role: "assistant", text } };
+    return { ...finishOf(candidate?.finishReason), model, ...(usage ? { usage } : {}), message: { role: "assistant", text } };
   }
 
   async *stream(req: ChatRequest, opts: { signal?: AbortSignal } = {}): ModelStream {
     const stream = this.clientOf(this.requireKey()).stream;
     let model = req.model;
-    let usage = usageOf(undefined);
+    let usage: Required<LlmUsage> | undefined;
     let finishReason: string | undefined;
     let blockReason: string | undefined;
     const parts: Part[] = [];
@@ -234,11 +235,11 @@ export class GeminiAdapter implements ChatModel {
     } catch (e) {
       throw geminiFailure(e);
     }
-    throwIfBlocked({ blockReason, finishReason }, model, usage);
+    throwIfBlocked({ blockReason, finishReason }, model, usage ?? usageOf(undefined));
     const message: AssistantMessage = { role: "assistant", providerData: { adapter: "gemini", value: parts } };
     if (text) message.text = text;
     if (calls.length) message.toolCalls = calls;
-    return { ...finishOf(finishReason), model, usage, message };
+    return { ...finishOf(finishReason), model, ...(usage ? { usage } : {}), message };
   }
 
   private clientOf(apiKey: string) {

@@ -79,9 +79,14 @@ for (const h of harnesses) {
     await assert.rejects(drain(h.make({ text: ["Well"], finish: "blocked" }).model.stream(req())), kind("blocked"));
   });
 
-  test(`${h.name}: usage as reported, and zeros when none is`, async () => {
+  test(`${h.name}: usage as reported; none reported is left out by the adapter and estimated by LlmService`, async () => {
     assert.deepEqual((await drain(h.make({ text: ["x"], usage: { input: 30, output: 4 } }).model.stream(req()))).end.usage, { inputTokens: 30, outputTokens: 4, thoughtTokens: 0 });
-    assert.deepEqual((await drain(h.make({ text: ["x"], usage: null }).model.stream(req()))).end.usage, { inputTokens: 0, outputTokens: 0, thoughtTokens: 0 });
+    assert.equal((await drain(h.make({ text: ["x"], usage: null }).model.stream(req()))).end.usage, undefined);
+    const lines: string[] = [];
+    const s = new LlmService({ model: h.make({ text: ["x".repeat(400)], usage: null }).model, models: { standard: "m", fast: "m" }, concurrency: 1, timeoutMs: 1000, log: { log: (l: string) => lines.push(l), warn: (l: string) => lines.push(l) } });
+    const end = await s.streamCall("chat", { model: "m", messages: [{ role: "user", text: "y".repeat(4000) }] }, () => {});
+    assert.deepEqual([end.usage, end.estimated], [{ inputTokens: 1000, outputTokens: 100, thoughtTokens: 0 }, true]);
+    assert.match(lines[0], / ok in=~1000 out=~100 /);
   });
 
   test(`${h.name}: a 429 with a stated wait is retried after it; 503 and network are retried`, async () => {

@@ -23,7 +23,7 @@ function registry() {
 test("a member's chat turn doesn't offer an owner-only tool; the owner's does", async () => {
   const s = setup();
   const f = fakeStream({ chunks: [text("ok")] });
-  const engine = new ChatEngine({ store: s.store, registry: registry(), llm: f.llm, model: "m", system: () => "P", toolTimeoutMs: 1000, log: quiet });
+  const engine = new ChatEngine({ store: s.store, registry: registry(), llm: f.llm, target: () => ({ provider: "gemini", model: "m", label: "m" }), system: () => "P", toolTimeoutMs: 1000, log: quiet });
   for (const user of [member, owner]) {
     const r = engine.begin({ text: "what's on my calendar today?" }, { ...user, role: "member" });
     assert.ok(r.ok);

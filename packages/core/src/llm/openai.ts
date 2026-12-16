@@ -89,7 +89,12 @@ interface WireToolCall {
   id: string;
   type: "function";
   function: { name: string; arguments: string };
+  /** Extra data a server attaches to a call and wants back with it (Gemini: `{ google: { thought_signature } }`). */
+  extra_content?: unknown;
 }
+
+/** This adapter's provider data: each call's `extra_content`, by call id. */
+type Extras = Record<string, unknown>;
 
 type WireMessage =
   | { role: "system" | "user"; content: string }
@@ -101,7 +106,7 @@ interface WireUsage {
   completion_tokens?: number;
 }
 
-/** Neutral messages as chat-completion messages. Provider data (other adapters' or none) is left out. */
+/** Neutral messages as chat-completion messages. Calls get back the extra_content this adapter kept; other adapters' provider data is left out. */
 export function toWireMessages(system: string | undefined, messages: ChatMessage[]): WireMessage[] {
   const out: WireMessage[] = [];
   if (system !== undefined) out.push({ role: "system", content: system });
@@ -109,7 +114,13 @@ export function toWireMessages(system: string | undefined, messages: ChatMessage
     if (m.role === "user") out.push({ role: "user", content: m.text });
     else if (m.role === "tool") out.push({ role: "tool", tool_call_id: m.callId, content: JSON.stringify(m.result) });
     else {
-      const calls = (m.toolCalls ?? []).map((c): WireToolCall => ({ id: c.id, type: "function", function: { name: c.name, arguments: JSON.stringify(c.args) } }));
+      const extras = m.providerData?.adapter === "openai" ? (m.providerData.value as Extras) : {};
+      const calls = (m.toolCalls ?? []).map((c): WireToolCall => ({
+        id: c.id,
+        type: "function",
+        function: { name: c.name, arguments: JSON.stringify(c.args) },
+        ...(Object.hasOwn(extras, c.id) ? { extra_content: extras[c.id] } : {}),
+      }));
       out.push({ role: "assistant", content: m.text ?? null, ...(calls.length ? { tool_calls: calls } : {}) });
     }
   }
@@ -171,6 +182,7 @@ interface RawCall {
   id?: string;
   name?: string;
   args: string;
+  extra?: unknown;
 }
 
 /** A chat-completion error object, which some servers send with HTTP 200 or inside a stream. */
@@ -192,7 +204,9 @@ export class OpenAICompatibleAdapter implements ChatModel {
   }
 
   async generate(req: ChatRequest, opts: { signal?: AbortSignal } = {}): Promise<ModelEnd> {
-    const res = await this.post(toWireRequest(req, false), this.key() || undefined, opts.signal);
+    // The key is resolved once per call, so it is the one scrubbed from this call's errors even if it rotates meanwhile.
+    const key = this.key() || undefined;
+    const res = await this.post(toWireRequest(req, false), key, opts.signal);
     let body: { model?: string; error?: unknown; choices?: Array<{ message?: { content?: string | null; tool_calls?: WireToolCall[] }; finish_reason?: string | null }>; usage?: WireUsage };
     try {
       body = (await res.json()) as typeof body;
@@ -201,24 +215,27 @@ export class OpenAICompatibleAdapter implements ChatModel {
       throw new ProviderError("failed", "response", "the server's answer is not JSON", { cause: e });
     }
     // Some servers answer HTTP 200 with an error object instead of a completion.
-    if (body?.error) throw new ProviderError("failed", "response", this.redact(errorText(body.error)).slice(0, 200), { cause: body.error });
+    if (body?.error) throw new ProviderError("failed", "response", redact(errorText(body.error), key).slice(0, 200), { cause: body.error });
     const choice = body?.choices?.[0];
     if (!choice) throw new ProviderError("failed", "response", "the server's answer has no completion");
     const model = body.model || req.model;
-    const usage = usageOf(body.usage);
-    throwIfFiltered(choice.finish_reason, model, usage);
-    const raw = (choice.message?.tool_calls ?? []).map((c): RawCall => ({ id: c.id, name: c.function?.name, args: c.function?.arguments ?? "" }));
+    // Usage only when the server reported it; LlmService estimates it otherwise.
+    const usage = body.usage ? usageOf(body.usage) : undefined;
+    throwIfFiltered(choice.finish_reason, model, usage ?? usageOf(undefined));
+    const raw = (choice.message?.tool_calls ?? []).map((c): RawCall => ({ id: c.id, name: c.function?.name, args: c.function?.arguments ?? "", extra: c.extra_content }));
     const round = this.callsOf(raw, choice.finish_reason);
     const message: AssistantMessage = { role: "assistant", text: choice.message?.content ?? "" };
     if (round.calls.length) message.toolCalls = round.calls;
-    return { finish: round.finish, ...(round.providerReason ? { providerReason: round.providerReason } : {}), model, usage, message };
+    if (round.extras) message.providerData = { adapter: "openai", value: round.extras };
+    return { finish: round.finish, ...(round.providerReason ? { providerReason: round.providerReason } : {}), model, ...(usage ? { usage } : {}), message };
   }
 
   async *stream(req: ChatRequest, opts: { signal?: AbortSignal } = {}): ModelStream {
-    const res = await this.post(toWireRequest(req, true), this.key() || undefined, opts.signal);
+    const key = this.key() || undefined;
+    const res = await this.post(toWireRequest(req, true), key, opts.signal);
     if (!res.body) throw new ProviderError("failed", "response", "the server sent no stream");
     let model = req.model;
-    let usage = usageOf(undefined);
+    let usage: Required<LlmUsage> | undefined;
     let reason: string | null | undefined;
     let text = "";
     /** Tool calls by index: the id and name from the first delta, the argument fragments joined. */
@@ -236,14 +253,14 @@ export class OpenAICompatibleAdapter implements ChatModel {
           model?: string;
           error?: unknown;
           usage?: WireUsage | null;
-          choices?: Array<{ delta?: { content?: string | null; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }> }; finish_reason?: string | null }>;
+          choices?: Array<{ delta?: { content?: string | null; tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string }; extra_content?: unknown }> }; finish_reason?: string | null }>;
         };
         try {
           chunk = JSON.parse(r.value);
         } catch (e) {
           throw new ProviderError("failed", "stream", "the server sent an unreadable stream event", { cause: e });
         }
-        if (chunk.error) throw new ProviderError("failed", "stream", this.redact(errorText(chunk.error)).slice(0, 200), { cause: chunk.error });
+        if (chunk.error) throw new ProviderError("failed", "stream", redact(errorText(chunk.error), key).slice(0, 200), { cause: chunk.error });
         if (chunk.model) model = chunk.model;
         if (chunk.usage) usage = usageOf(chunk.usage);
         const choice = chunk.choices?.[0];
@@ -261,41 +278,47 @@ export class OpenAICompatibleAdapter implements ChatModel {
           if (d.id) call.id = d.id;
           if (d.function?.name) call.name = d.function.name;
           if (d.function?.arguments) call.args += d.function.arguments;
+          if (d.extra_content !== undefined) call.extra = d.extra_content;
           pending.set(index, call);
         }
         if (choice.finish_reason) reason = choice.finish_reason;
       }
     } catch (e) {
       if (e instanceof ProviderError || e instanceof LlmError || opts.signal?.aborted) throw e;
-      throw new ProviderError("transient", "network", this.redact(messageOf(e)), { cause: e });
+      throw new ProviderError("transient", "network", redact(messageOf(e), key), { cause: e });
     } finally {
       // Stopped early (an error, or the caller returned): close the body, so the server stops generating.
       if (!done) await events.return(false).catch(() => {});
     }
     if (!done && !reason) throw new ProviderError("transient", "network", "the stream ended before the answer was complete");
-    throwIfFiltered(reason, model, usage);
+    throwIfFiltered(reason, model, usage ?? usageOf(undefined));
 
     const round = this.callsOf([...pending.entries()].sort(([a], [b]) => a - b).map(([, c]) => c), reason);
     for (const call of round.calls) yield { kind: "call", call };
     const message: AssistantMessage = { role: "assistant" };
     if (text) message.text = text;
     if (round.calls.length) message.toolCalls = round.calls;
-    return { finish: round.finish, ...(round.providerReason ? { providerReason: round.providerReason } : {}), model, usage, message };
+    if (round.extras) message.providerData = { adapter: "openai", value: round.extras };
+    return { finish: round.finish, ...(round.providerReason ? { providerReason: round.providerReason } : {}), model, ...(usage ? { usage } : {}), message };
   }
 
   /**
    * A round's tool calls with their arguments parsed, and how the round finished. A call without an id
    * gets a made-up one. One unreadable call spoils the round, as Gemini's MALFORMED_FUNCTION_CALL does:
    * none are run, and the round is `malformed_call`, or `length` when the output limit cut it off.
+   * Calls that came with `extra_content` keep it in `extras`, by id, to send back with them.
    */
-  private callsOf(raw: RawCall[], reason: string | null | undefined): { calls: ToolCall[]; finish: FinishReason; providerReason?: string } {
+  private callsOf(raw: RawCall[], reason: string | null | undefined): { calls: ToolCall[]; extras?: Extras; finish: FinishReason; providerReason?: string } {
     const calls: ToolCall[] = [];
+    let extras: Extras | undefined;
     for (const c of raw) {
       const args = parseArgs(c.args);
       if (!args) return reason === "length" ? { calls: [], finish: "length", providerReason: reason } : { calls: [], finish: "malformed_call" };
-      calls.push({ id: c.id || `c${++this.madeIds}`, name: c.name ?? "", args });
+      const call: ToolCall = { id: c.id || `c${++this.madeIds}`, name: c.name ?? "", args };
+      calls.push(call);
+      if (c.extra !== undefined) (extras ??= {})[call.id] = c.extra;
     }
-    return { calls, ...finishOf(reason) };
+    return { calls, ...(extras ? { extras } : {}), ...finishOf(reason) };
   }
 
   /** One POST; HTTP failures become `ProviderError`s, and a key never follows a redirect. */
@@ -307,7 +330,7 @@ export class OpenAICompatibleAdapter implements ChatModel {
       res = await this.fetch(this.url, { method: "POST", headers, body: JSON.stringify(body), redirect: "error", ...(signal ? { signal } : {}) });
     } catch (e) {
       if (signal?.aborted) throw e;
-      throw new ProviderError("transient", "network", this.redact(messageOf(e)), { cause: e });
+      throw new ProviderError("transient", "network", redact(messageOf(e), key), { cause: e });
     }
     if (res.ok) return res;
     let detail = res.statusText || `HTTP ${res.status}`;
@@ -324,7 +347,7 @@ export class OpenAICompatibleAdapter implements ChatModel {
     } catch {
       // The status alone has to do.
     }
-    detail = this.redact(detail).slice(0, 200);
+    detail = redact(detail, key).slice(0, 200);
     if (res.status === 429) {
       const waitMs = retryAfterMs(res.headers);
       throw statusFailure(429, detail, waitMs !== undefined ? { waitMs } : {});
@@ -332,9 +355,9 @@ export class OpenAICompatibleAdapter implements ChatModel {
     throw statusFailure(res.status, detail);
   }
 
-  /** Replaces the key wherever a server or the network echoes it back. */
-  private redact(text: string): string {
-    const key = this.key();
-    return key ? text.split(key).join("[redacted]") : text;
-  }
+}
+
+/** Replaces the call's key wherever a server or the network echoes it back. */
+function redact(text: string, key: string | undefined): string {
+  return key ? text.split(key).join("[redacted]") : text;
 }

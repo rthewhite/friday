@@ -23,7 +23,7 @@ async function chatTurn(model: ChatModel) {
   const s = setup();
   const registry = new ToolRegistry(quiet);
   registry.add("builtin", { name: "get_current_time", description: "The current time.", handler: () => ({ human: "ten" }) });
-  const engine = new ChatEngine({ store: s.store, registry, llm: service(model), model: "chat-model", system: () => "CHAT PROMPT", toolTimeoutMs: 1000, log: quiet });
+  const engine = new ChatEngine({ store: s.store, registry, llm: service(model), target: () => ({ provider: "gemini", model: "chat-model", label: "chat-model" }), system: () => "CHAT PROMPT", toolTimeoutMs: 1000, log: quiet });
   const r = engine.begin({ text: "what time is it?" }, ME);
   if (!r.ok) throw new Error(r.error);
   const events: ChatEvent[] = [];

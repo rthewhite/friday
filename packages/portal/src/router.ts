@@ -14,6 +14,7 @@ export function createPortalRouter(uis: ModuleUi[]) {
     { path: "/modules", redirect: "/settings/modules" },
     { path: "/settings/modules", name: "settings-modules", component: () => import("./pages/settings/ModulesPage.vue") },
     { path: "/settings/config", name: "settings-config", component: () => import("./pages/settings/ConfigurationPage.vue") },
+    { path: "/settings/models", name: "settings-models", component: () => import("./pages/settings/ModelsPage.vue") },
     { path: "/settings/connections", name: "settings-connections", component: () => import("./pages/settings/ConnectionsPage.vue") },
     { path: "/settings/devices", name: "settings-devices", component: () => import("./pages/settings/VoiceDevicesPage.vue") },
     { path: "/settings/keys", name: "settings-keys", component: () => import("./pages/settings/RemoteModulesPage.vue") },

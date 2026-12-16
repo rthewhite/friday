@@ -6,21 +6,42 @@
  * `ProviderError`.
  */
 import { checkRequest, LlmError, parseOutput, type LlmRequest, type LlmResult, type LlmUsage, type ModuleLlm } from "@friday/sdk";
-import { BlockedError, messageOf, ProviderError, type ChatMessage, type ChatModel, type ChatRequest, type ModelEnd, type StreamChunk } from "./types.js";
+import type { ProviderPool } from "./pool.js";
+import type { Slot, Target } from "./resolver.js";
+import { cancelled, Semaphore } from "./semaphore.js";
+import { BUILTIN_PROVIDER } from "./store.js";
+import { BlockedError, messageOf, ProviderError, type AssistantMessage, type ChatMessage, type ChatModel, type ChatRequest, type ModelEnd, type StreamChunk } from "./types.js";
 
-/** A streamed call: the model is already resolved by the caller (the chat model). */
-export interface StreamCallRequest extends ChatRequest {
+export { Semaphore } from "./semaphore.js";
+
+/**
+ * A streamed call: the caller resolved its target once (a chat turn, an agent run). Without `target` the call goes to
+ * `model` on the built-in provider.
+ */
+export interface StreamCallRequest extends Omit<ChatRequest, "model"> {
+  target?: Target;
+  model?: string;
   signal?: AbortSignal;
   /** Per-attempt limit; defaults to the service's. */
   timeoutMs?: number;
   maxRetryWaitMs?: number;
 }
 
-export interface LlmServiceOptions {
+/** Where calls go: a provider pool and a resolver (llm-providers). */
+export interface Routing {
+  pool: Pick<ProviderPool, "get">;
+  resolve: (slot: Slot) => Target;
+}
+
+/** One adapter on the built-in provider with fixed tier models: tests and hosts without stored providers. */
+export interface SingleModel {
   model: ChatModel;
   /** Model names per tier. */
   models: { standard: string; fast: string };
   concurrency: number;
+}
+
+export type LlmServiceOptions = (Routing | SingleModel) & {
   /** Per-attempt limit when the request sets none. */
   timeoutMs: number;
   log?: Pick<Console, "log" | "warn">;
@@ -30,12 +51,55 @@ export interface LlmServiceOptions {
   maxRetryWaitMs?: number;
   /** Waits between attempts; tests replace it to skip real delays. */
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+};
+
+/** The single-model options as a pool of one and a resolver by tier. */
+function routingOf(o: Routing | SingleModel): Routing {
+  if ("pool" in o) return o;
+  const entry = { model: o.model, slots: new Semaphore(Math.max(1, o.concurrency)) };
+  const target = (model: string): Target => ({ provider: BUILTIN_PROVIDER, model, label: model });
+  return { pool: { get: () => entry }, resolve: (slot) => target(slot.kind === "tier" && slot.tier === "fast" ? o.models.fast : o.models.standard) };
 }
+
+/** The characters of a message that count toward an estimate: its text, its calls' names and arguments, a result. */
+function charsOf(m: ChatMessage): number {
+  if (m.role === "user") return m.text.length;
+  if (m.role === "tool") return JSON.stringify(m.result).length;
+  return (m.text ?? "").length + (m.toolCalls ?? []).reduce((n, c) => n + c.name.length + JSON.stringify(c.args).length, 0);
+}
+
+/**
+ * Usage for a provider that reports none (llm-adapters): one token per four characters, rounded up, of what was sent
+ * (system instruction, messages, tool declarations) and of what came back (answer and tool calls).
+ */
+export function estimateUsage(req: Pick<ChatRequest, "system" | "messages" | "tools">, answer: AssistantMessage): Required<LlmUsage> {
+  const sent = (req.system?.length ?? 0) + req.messages.reduce((n, m) => n + charsOf(m), 0) + (req.tools?.length ? JSON.stringify(req.tools).length : 0);
+  return { inputTokens: Math.ceil(sent / 4), outputTokens: Math.ceil(charsOf(answer) / 4), thoughtTokens: 0 };
+}
+
+/** A model test's per-attempt limit: long enough for a cold local model to load, short enough not to hold a slot long. */
+export const TEST_TIMEOUT_MS = 30_000;
+
+/** The result of testing a model (llm-providers). */
+export type ModelTest =
+  | { ok: true; model: string; durationMs: number; usage: Required<LlmUsage>; estimated: boolean }
+  | { ok: false; kind: LlmError["kind"]; message: string };
+
+/** A call's end as LlmService's callers get it: always with usage. */
+export type CallEnd = ModelEnd & { usage: Required<LlmUsage> };
+
+/** The end as callers get it: always with usage, estimated when the provider reported none. */
+function withUsage(end: ModelEnd, req: Pick<ChatRequest, "system" | "messages" | "tools">): CallEnd {
+  if (end.usage) return end as CallEnd;
+  return { ...end, usage: estimateUsage(req, end.message), estimated: true };
+}
+
+/** How a target is named in log lines: the built-in provider's models as they are, others as `<provider>/<model>`. */
+const shown = (t: Pick<Target, "provider" | "model">) => (t.provider === BUILTIN_PROVIDER ? t.model : `${t.provider}/${t.model}`);
 
 /** A blocked answer still names the model that answered and its usage, for the log line. */
 const answered = (e: LlmError): Pick<ModelEnd, "model" | "usage"> | undefined => (e instanceof BlockedError ? { model: e.model, usage: e.usage } : undefined);
 
-const cancelled = () => new LlmError("cancelled", "text generation was cancelled");
 
 /** Rejects as soon as `signal` aborts, even if `p` ignores it. */
 function raceAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
@@ -60,47 +124,6 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     }, ms);
     signal?.addEventListener("abort", onAbort, { once: true });
   });
-}
-
-/** Counter-and-queue semaphore; waiters are served in arrival order and leave the queue when aborted. */
-export class Semaphore {
-  private active = 0;
-  private readonly waiters: Array<() => void> = [];
-
-  constructor(private readonly size: number) {}
-
-  acquire(signal?: AbortSignal): Promise<() => void> {
-    if (signal?.aborted) return Promise.reject(cancelled());
-    const release = () => {
-      const next = this.waiters.shift();
-      if (next) next();
-      else this.active--;
-    };
-    if (this.active < this.size) {
-      this.active++;
-      return Promise.resolve(once(release));
-    }
-    return new Promise((resolve, reject) => {
-      const grant = () => {
-        signal?.removeEventListener("abort", onAbort);
-        resolve(once(release));
-      };
-      const onAbort = () => {
-        const i = this.waiters.indexOf(grant);
-        if (i >= 0) this.waiters.splice(i, 1);
-        reject(cancelled());
-      };
-      this.waiters.push(grant);
-      signal?.addEventListener("abort", onAbort, { once: true });
-    });
-  }
-}
-
-function once(fn: () => void): () => void {
-  let done = false;
-  return () => {
-    if (!done) (done = true), fn();
-  };
 }
 
 const message = messageOf;
@@ -157,14 +180,14 @@ interface FailedAttempt {
 const seconds = (ms: number) => (ms >= 10_000 ? `${Math.round(ms / 1000)}s` : `${(ms / 1000).toFixed(1)}s`);
 
 export class LlmService {
-  private readonly slots: Semaphore;
+  private readonly routing: Routing;
   private readonly log: Pick<Console, "log" | "warn">;
   private readonly delays: number[];
   private readonly maxRetryWaitMs: number;
   private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
 
   constructor(private readonly opts: LlmServiceOptions) {
-    this.slots = new Semaphore(Math.max(1, opts.concurrency));
+    this.routing = routingOf(opts);
     this.log = opts.log ?? console;
     this.delays = opts.retryDelaysMs ?? [1000, 4000];
     this.maxRetryWaitMs = opts.maxRetryWaitMs ?? 60_000;
@@ -176,23 +199,54 @@ export class LlmService {
     return { generate: <T>(req: LlmRequest) => this.generate<T>(owner, req) };
   }
 
+  /** Where a module's call for a tier goes now: its own model, the tier's assignment, or the environment's. */
+  resolve(slot: Slot): Target {
+    return this.routing.resolve(slot);
+  }
+
   async generate<T = unknown>(owner: string, req: LlmRequest): Promise<LlmResult<T>> {
+    return (await this.oneShot<T>(owner, req, () => this.routing.resolve({ kind: "tier", module: owner, tier: req.model === "fast" ? "fast" : "standard" }))).result;
+  }
+
+  /**
+   * Tests a model with one short call outside any module (llm-providers): a slot of its provider like any call,
+   * logged under `models:test`. Never rejects: a failure is the result.
+   */
+  async test(target: Target, signal?: AbortSignal): Promise<ModelTest> {
     const started = Date.now();
-    const model = req?.model === "fast" ? this.opts.models.fast : this.opts.models.standard;
+    try {
+      // Short and without retries, so a hung server holds the provider's slot for at most TEST_TIMEOUT_MS; the caller's
+      // signal (the admin left the page) ends it sooner.
+      const req: LlmRequest = { prompt: "Reply with the single word OK.", maxOutputTokens: 16, timeoutMs: TEST_TIMEOUT_MS, ...(signal ? { signal } : {}) };
+      const { end } = await this.oneShot("models:test", req, () => target, { retry: false });
+      return { ok: true, model: end.model, durationMs: Date.now() - started, usage: end.usage, estimated: end.estimated === true };
+    } catch (e) {
+      const error = e instanceof LlmError ? e : new LlmError("unavailable", message(e));
+      return { ok: false, kind: error.kind, message: error.message };
+    }
+  }
+
+  /** One `ctx.llm`-style call on the target `resolve` gives: slot, retries, validation and the log line. */
+  private async oneShot<T>(owner: string, req: LlmRequest, resolve: () => Target, opts: { retry?: boolean } = {}): Promise<{ result: LlmResult<T>; end: CallEnd }> {
+    const started = Date.now();
+    let target: Target = { provider: BUILTIN_PROVIDER, model: "(unresolved)", label: "(unresolved)" };
     let attempts = 0;
     const failed: FailedAttempt[] = [];
-    let res: ModelEnd | undefined;
+    let res: CallEnd | undefined;
     try {
       checkRequest(req);
-      const release = await this.slots.acquire(req.signal);
+      target = resolve();
+      const { model, slots } = this.routing.pool.get(target.provider);
+      const release = await slots.acquire(req.signal);
       try {
         for (;;) {
           attempts++;
           try {
-            res = await this.attempt(model, req);
+            res = await this.attempt(model, target.model, req);
             break;
           } catch (e) {
-            await this.retryOrThrow(e, attempts, failed, req);
+            // Without retries every failure is the last attempt's: recorded, then thrown.
+            await this.retryOrThrow(e, opts.retry === false ? Number.POSITIVE_INFINITY : attempts, failed, req);
           }
         }
       } finally {
@@ -200,14 +254,14 @@ export class LlmService {
       }
       const text = res.message.text ?? "";
       const usage: LlmUsage = res.usage;
-      const out: LlmResult<T> = { text, model, usage };
+      const out: LlmResult<T> = { text, model: target.model, usage };
       // The SDK helper speaks the pre-adapter finish reasons; only a cut-off answer matters to it.
       if (req.schema) out.json = parseOutput<T>(req.schema, text, res.finish === "length" ? "MAX_TOKENS" : undefined);
-      this.record(owner, model, res, started, attempts, failed, "ok");
-      return out;
+      this.record(owner, target, res, started, attempts, failed, "ok");
+      return { result: out, end: res };
     } catch (e) {
       const error = e instanceof LlmError ? e : new LlmError("unavailable", message(e), { cause: e });
-      this.record(owner, model, res ?? answered(error), started, attempts, failed, error);
+      this.record(owner, target, res ?? answered(error), started, attempts, failed, error);
       throw error;
     }
   }
@@ -218,19 +272,21 @@ export class LlmService {
    * Failures before the first chunk are retried like `generate`; once a chunk reached `onChunk` a
    * failure rejects at once, so a retry can never repeat output.
    */
-  async streamCall(owner: string, req: StreamCallRequest, onChunk: (chunk: StreamChunk) => void): Promise<ModelEnd> {
+  async streamCall(owner: string, req: StreamCallRequest, onChunk: (chunk: StreamChunk) => void): Promise<CallEnd> {
     const started = Date.now();
+    const target = req.target ?? { provider: BUILTIN_PROVIDER, model: req.model ?? "?", label: req.model ?? "?" };
     let attempts = 0;
     const failed: FailedAttempt[] = [];
-    let end: ModelEnd | undefined;
+    let end: CallEnd | undefined;
     try {
-      const release = await this.slots.acquire(req.signal);
+      const { model, slots } = this.routing.pool.get(target.provider);
+      const release = await slots.acquire(req.signal);
       try {
         for (;;) {
           attempts++;
           let emitted = false;
           try {
-            end = await this.streamAttempt(req, (c) => {
+            end = await this.streamAttempt(model, target.model, req, (c) => {
               emitted = true;
               onChunk(c);
             });
@@ -247,11 +303,11 @@ export class LlmService {
       } finally {
         release();
       }
-      this.record(owner, req.model, end, started, attempts, failed, "ok");
+      this.record(owner, target, end, started, attempts, failed, "ok");
       return end;
     } catch (e) {
       const error = e instanceof LlmError ? e : new LlmError("unavailable", message(e), { cause: e });
-      this.record(owner, req.model, end ?? answered(error), started, attempts, failed, error);
+      this.record(owner, target, end ?? answered(error), started, attempts, failed, error);
       throw error;
     }
   }
@@ -275,16 +331,16 @@ export class LlmService {
   }
 
   /** One streamed provider call bounded by the caller's signal and the per-attempt timeout. */
-  private async streamAttempt(req: StreamCallRequest, onChunk: (chunk: StreamChunk) => void): Promise<ModelEnd> {
+  private async streamAttempt(adapter: ChatModel, model: string, req: StreamCallRequest, onChunk: (chunk: StreamChunk) => void): Promise<CallEnd> {
     const ms = req.timeoutMs ?? this.opts.timeoutMs;
     const timeout = AbortSignal.timeout(ms);
     const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
-    const { signal: _signal, timeoutMs: _timeoutMs, maxRetryWaitMs: _maxRetryWaitMs, ...chat } = req;
-    const it = this.opts.model.stream(chat, { signal });
+    const { signal: _signal, timeoutMs: _timeoutMs, maxRetryWaitMs: _maxRetryWaitMs, target: _target, model: _model, ...rest } = req;
+    const it = adapter.stream({ ...rest, model }, { signal });
     try {
       for (;;) {
         const r = await raceAbort(it.next(), signal);
-        if (r.done) return r.value;
+        if (r.done) return withUsage(r.value, rest);
         onChunk(r.value);
       }
     } catch (e) {
@@ -296,7 +352,7 @@ export class LlmService {
   }
 
   /** One provider call bounded by the caller's signal and the per-attempt timeout. */
-  private async attempt(model: string, req: LlmRequest): Promise<ModelEnd> {
+  private async attempt(adapter: ChatModel, model: string, req: LlmRequest): Promise<CallEnd> {
     const ms = req.timeoutMs ?? this.opts.timeoutMs;
     const timeout = AbortSignal.timeout(ms);
     const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
@@ -310,7 +366,7 @@ export class LlmService {
     if (temperature !== undefined) chat.temperature = temperature;
     if (maxOutputTokens !== undefined) chat.maxOutputTokens = maxOutputTokens;
     try {
-      return await raceAbort(this.opts.model.generate(chat, { signal }), signal);
+      return withUsage(await raceAbort(adapter.generate(chat, { signal }), signal), chat);
     } catch (e) {
       if (req.signal?.aborted) throw cancelled();
       if (timeout.aborted) throw new LlmError("unavailable", `timed out after ${ms} ms`);
@@ -319,10 +375,13 @@ export class LlmService {
   }
 
   /** One line per settled call. Never includes prompts, messages or output. */
-  private record(owner: string, model: string, res: Pick<ModelEnd, "model" | "usage"> | undefined, started: number, attempts: number, failed: FailedAttempt[], outcome: "ok" | LlmError): void {
+  private record(owner: string, target: Pick<Target, "provider" | "model">, res: Pick<ModelEnd, "model" | "usage" | "estimated"> | undefined, started: number, attempts: number, failed: FailedAttempt[], outcome: "ok" | LlmError): void {
     const u = res?.usage;
-    const version = res && res.model !== model ? ` (${res.model})` : "";
-    const tokens = u ? ` in=${u.inputTokens} out=${u.outputTokens}${u.thoughtTokens ? ` think=${u.thoughtTokens}` : ""}` : "";
+    const model = shown(target);
+    const version = res && res.model !== target.model ? ` (${res.model})` : "";
+    // Estimated counts (a provider that reports no usage) read `in=~1000 out=~100`.
+    const n = res?.estimated ? "~" : "";
+    const tokens = u ? ` in=${n}${u.inputTokens} out=${n}${u.outputTokens}${u.thoughtTokens ? ` think=${u.thoughtTokens}` : ""}` : "";
     const secs = ((Date.now() - started) / 1000).toFixed(1);
     const why = failed.map((f) => (f.waitMs === undefined ? f.reason : `${f.reason} wait ${seconds(f.waitMs)}`)).join(", ");
     const tries = `(${attempts} attempt${attempts === 1 ? "" : "s"}${why ? `: ${why}` : ""})`;

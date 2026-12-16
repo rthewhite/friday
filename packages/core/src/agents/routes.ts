@@ -6,8 +6,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { ToolRegistry } from "@friday/sdk";
 import { requestCallUser, requestUser } from "../auth/auth.js";
+import type { User } from "../auth/users.js";
+import type { Target } from "../llm/resolver.js";
+import type { LlmStore } from "../llm/store.js";
 import { readBody, sendJson, type NodeHandler, type Router } from "../router.js";
-import { AgentInputError, parseAgent, resolveTools } from "./definition.js";
+import { AgentInputError, parseAgent, resolveTools, type AgentDefinition } from "./definition.js";
+import { checkAgentModel } from "./models.js";
 import { MAX_REQUEST, type AgentRuntime, type DecideResult } from "./runtime.js";
 import { AgentExists, type AgentRunStore, type AgentStore, type StoredAgent } from "./store.js";
 
@@ -18,9 +22,20 @@ export interface AgentsApi {
   registry: ToolRegistry;
   /** The next scheduled run of an agent (its job), or null. */
   nextRun: (name: string) => string | null;
+  /** Stored models (llm-providers): an agent's own model is checked against its creator, and listed for the editor. */
+  models?: Pick<LlmStore, "models" | "model" | "allows" | "provider">;
+  /** What an agent without a model of its own runs on: the `agent` assignment, else FRIDAY_TEXT_MODEL. */
+  agentDefault?: () => Target;
 }
 
 const MAX_BODY = 100_000;
+
+/** The definition, once its own model (if any) is one the saving user may use; refused like any invalid field. */
+function checked(a: AgentsApi, def: AgentDefinition, user: User | undefined): AgentDefinition {
+  const unavailable = checkAgentModel(a.models, def, user);
+  if (unavailable) throw new AgentInputError(unavailable);
+  return def;
+}
 
 /** The user who made the request, as the runtime records them. */
 const callUser = requestCallUser;
@@ -55,12 +70,21 @@ export function mountAgentRoutes(router: Router, api: AgentsApi | undefined): vo
       const me = requestUser(req);
       if (!me) return sendJson(res, { error: "agents belong to a user; log in first" }, 401);
       try {
-        sendJson(res, entry(a, a.agents.create(parseAgent(body), me.id)), 201);
+        sendJson(res, entry(a, a.agents.create(checked(a, parseAgent(body), me), me.id)), 201);
       } catch (e) {
         if (e instanceof AgentInputError) return sendJson(res, { error: e.message }, 400);
         if (e instanceof AgentExists) return sendJson(res, { error: e.message }, 409);
         throw e;
       }
+    }))
+    .add("GET", "/api/agents/models", need((a, req, res) => {
+      // The models the requester may pick for an agent, and what an agent without one runs on.
+      const me = requestUser(req);
+      const models = (a.models?.models() ?? [])
+        .filter((m) => me && a.models!.allows(m.id, me.role))
+        .map((m) => ({ id: m.id, label: m.label, provider: m.provider, providerLabel: a.models!.provider(m.provider)?.label ?? m.provider }));
+      const d = a.agentDefault?.();
+      sendJson(res, { models, default: d ? { label: d.label, provider: d.provider, model: d.model, ...(d.modelId ? { modelId: d.modelId } : {}) } : null });
     }))
     .add("GET", "/api/agents/tools", need((a, req, res) => {
       const offered = new Set(a.registry.declarations("agent", callUser(req)).map((d) => d.name));
@@ -95,7 +119,7 @@ export function mountAgentRoutes(router: Router, api: AgentsApi | undefined): vo
       const body = await json(req, res);
       if (body === undefined) return;
       try {
-        sendJson(res, entry(a, a.agents.update(parseAgent(body, name))!));
+        sendJson(res, entry(a, a.agents.update(checked(a, parseAgent(body, name), requestUser(req)))!));
       } catch (e) {
         if (e instanceof AgentInputError) return sendJson(res, { error: e.message }, 400);
         throw e;

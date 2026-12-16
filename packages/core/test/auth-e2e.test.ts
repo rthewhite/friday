@@ -39,7 +39,7 @@ test("owner and member: login, chat as the member, setup refused, disabled by th
     deps: ({ registry, db }) => {
       registry.add("probe", { name: "whoami", description: "", handler: (_a, c) => (calls.push(c), { ok: true }) });
       const store = new ConversationStore(db, { log: quiet });
-      return { conversations: store, chat: new ChatEngine({ store, registry, llm: llm(), model: "m", system: () => "P", toolTimeoutMs: 1000, log: quiet }) };
+      return { conversations: store, chat: new ChatEngine({ store, registry, llm: llm(), target: () => ({ provider: "gemini", model: "m", label: "m" }), system: () => "P", toolTimeoutMs: 1000, log: quiet }) };
     },
   });
   try {
