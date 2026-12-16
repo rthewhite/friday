@@ -46,7 +46,7 @@ A streamed call SHALL yield, in the order the provider sends them, pieces of ans
 - `malformed_call`: the model produced a tool call that could not be read;
 - `other`: anything else, carrying the provider's own reason.
 
-A response that the provider blocked SHALL reject with `blocked` instead of ending. When the provider reports no usage, the input and output token counts SHALL be 0.
+A response that the provider blocked SHALL reject with `blocked` instead of ending. When the provider reports no usage, for a streamed or a one-shot call, core SHALL estimate it at one token per four characters of the text sent (system instruction, messages and tool declarations) and of the text received (answer and tool calls), rounded up, and SHALL mark the usage as estimated. Wherever usage counts toward a limit or is shown, estimated usage SHALL count like reported usage.
 
 #### Scenario: Arguments arrive in pieces
 - **WHEN** the provider streams the arguments of one tool call over five chunks
@@ -57,8 +57,8 @@ A response that the provider blocked SHALL reject with `blocked` instead of endi
 - **THEN** the call ends with `length`, and a chat turn reports that the answer was cut off at the output limit, as before
 
 #### Scenario: No usage reported
-- **WHEN** an OpenAI-compatible server ends a stream without usage
-- **THEN** the call ends with 0 input and 0 output tokens
+- **WHEN** an OpenAI-compatible server ends a stream without usage, after a request of 4000 characters and an answer of 400 characters
+- **THEN** the call ends with 1000 input and 100 output tokens, marked as estimated
 
 ### Requirement: Provider failures map to neutral kinds
 
