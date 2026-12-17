@@ -64,7 +64,7 @@ The client is built per call from `ctx.config` (two `get`s and a URL parse, no s
 
 ### 5. Run options and survey values
 
-- `checkRunOptions` builds `{ template_id, message, environment?, dry_run?, diff?, limit? }`.
+- `checkRunOptions` builds `{ template_id, message, environment?, params? }`, with the Ansible options in `params` as `{ dry_run?, diff?, limit?: [pattern] }`, the way Semaphore's own form sends them since 2.10. The live check against 2.20.26 showed that the top-level `dry_run`/`diff`/`limit` in `api-docs.yml`'s POST body are accepted but not applied (the stored task has no `params`), so a "dry run" would have run for real.
 - Ansible means `app` is `ansible` or empty (templates from older Semaphore versions have no `app`). `dryRun`, `diff` and `limit` are refused for any other `app`.
 - Survey values are checked against `survey_vars` (unknown name, missing required without `default_value`, `int` must be an integer, `values` must contain it, `secret` refused). Values are sent as strings, except `int`, which is sent as a number. They go into `environment` as a JSON string (`JSON.stringify({ name: value })`), which is what Semaphore's own task form sends. `api-docs.yml` only types `environment` as a string, so this is checked by hand against the homelab server (task 6.2) before merge.
 - A non-secret variable the user didn't give gets its `default_value` in the request (shown in the preview), as Semaphore's form pre-fills it. Secret variables are never sent: one with a default is left to Semaphore, and a required one without a default refuses the template.

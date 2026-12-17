@@ -14,12 +14,12 @@ const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z
 
 export const stripAnsi = (s: string): string => s.replace(ANSI, "");
 
-/** Every output line, in order, without escapes or carriage returns; trailing blank lines dropped. */
+/** Every output line, in order, without escapes, carriage returns or trailing spaces; trailing blank lines dropped. */
 export function outputLines(items: TaskOutputLine[]): string[] {
   const lines: string[] = [];
   for (const item of items) {
     if (typeof item?.output !== "string") continue;
-    for (const line of item.output.split("\n")) lines.push(stripAnsi(line).replace(/\r/g, ""));
+    for (const line of item.output.split("\n")) lines.push(stripAnsi(line).replace(/\r/g, "").trimEnd());
   }
   while (lines.length && !lines[lines.length - 1]!.trim()) lines.pop();
   return lines;

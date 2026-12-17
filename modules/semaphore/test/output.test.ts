@@ -19,7 +19,7 @@ async function host(output: Record<number, { time: string; output: string }[]>, 
 test("colour codes, OSC sequences and carriage returns are removed", () => {
   assert.equal(stripAnsi("\x1b[0;32mok: [nas]\x1b[0m"), "ok: [nas]");
   assert.equal(stripAnsi("\x1b]0;title\x07done \x1b]8;;http://x\x1b\\link\x1b]8;;\x1b\\"), "done link");
-  assert.deepEqual(outputLines([{ output: "a\r\nb\n" }, { output: "\x1b[31mc\x1b[0m" }, { output: "" }, { output: "  " }]), ["a", "b", "", "c"]);
+  assert.deepEqual(outputLines([{ output: "a\r\nb   \n" }, { output: "\x1b[31mc\x1b[0m" }, { output: "" }, { output: "  " }]), ["a", "b", "", "c"]);
 });
 
 test("the tail of 1200 lines: the last 40, with the total", async () => {

@@ -13,14 +13,22 @@ export interface RunArgs {
   limit?: unknown;
 }
 
-/** The body of `POST /api/project/{p}/tasks`. */
+/** Ansible run options, as Semaphore 2.10+ keeps them on a task (`AnsibleTaskParams`); `limit` is a list of patterns. */
+export interface AnsibleParams {
+  dry_run?: true;
+  diff?: true;
+  limit?: string[];
+}
+
+/**
+ * The body of `POST /api/project/{p}/tasks`. Run options go in `params`, as Semaphore's own form sends them: the
+ * top-level `dry_run`/`diff` in api-docs.yml are ignored by 2.20 (checked against a live server).
+ */
 export interface TaskRequest {
   template_id: number;
   message: string;
   environment?: string;
-  dry_run?: true;
-  diff?: true;
-  limit?: string;
+  params?: AnsibleParams;
 }
 
 /** The options as the preview shows them. */
@@ -122,9 +130,13 @@ export function checkRunOptions(template: Template, args: RunArgs, userName?: st
     template_id: template.id,
     message: `Started by ${byAgent ? "a Friday agent" : "Friday"}${userName ? ` for ${userName}` : ""}`,
     ...(Object.keys(values).length && { environment: JSON.stringify(values) }),
-    ...(dryRun && { dry_run: true as const }),
-    ...(diff && { diff: true as const }),
-    ...(limit !== undefined && { limit }),
+    ...((dryRun || diff || limit !== undefined) && {
+      params: {
+        ...(dryRun && { dry_run: true as const }),
+        ...(diff && { diff: true as const }),
+        ...(limit !== undefined && { limit: [limit] }),
+      },
+    }),
   };
   const options: RunOptions = {
     ...(Object.keys(values).length && { survey: values }),

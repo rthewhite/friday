@@ -114,7 +114,7 @@ context: |
   call.device is set (a speaker acts for the owner); semaphore_start_task agent-only (direct start meant for approve
   mode, message "Started by a Friday agent for <name>"): semaphore_list_templates, semaphore_run_task (preview only, a
   6-char 5-minute single-use token bound to the caller's user, src/tokens.ts; survey checked against survey_vars and sent
-  as `environment` JSON with defaults filled, secrets refused; dryRun/diff/limit Ansible only (app ansible or empty);
+  as `environment` JSON with defaults filled, secrets refused; dryRun/diff/limit Ansible only (app ansible or empty), sent as params {dry_run, diff, limit: [pattern]} (top-level fields are ignored by 2.20);
   parametersJsonSchema for the open `survey` map), semaphore_confirm_run (POST /project/{p}/tasks, message "Started by
   Friday for <name>"), semaphore_list_tasks (/tasks/last per project, or the template's own templates/{t}/tasks/last with a
   404 fallback; sorted by created then id desc, 5/20), semaphore_task_status (raw

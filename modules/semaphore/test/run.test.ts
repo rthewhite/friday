@@ -94,7 +94,7 @@ test("dry run, diff and limit on Ansible are previewed and sent in the POST body
   const c = await h.call("semaphore_confirm_run", { token: res.token });
   assert.deepEqual(c.result, { taskId: 1000, project: "Homelab", template: "Deploy core", status: "waiting" });
   assert.deepEqual(posts(s).map((p) => [p.path, p.body, p.authorization]), [
-    ["/api/project/1/tasks", { template_id: 11, message: "Started by Friday for Raymond", dry_run: true, diff: true, limit: "nas" }, `Bearer ${TOKEN}`],
+    ["/api/project/1/tasks", { template_id: 11, message: "Started by Friday for Raymond", params: { dry_run: true, diff: true, limit: ["nas"] } }, `Bearer ${TOKEN}`],
   ]);
 });
 
@@ -169,7 +169,7 @@ test("an agent's direct start starts at once, says an agent started it, and chec
   const h = await make();
   const r = await h.call("semaphore_start_task", { template: "backup", survey: { target: "nas" }, dryRun: true }, { user: RAYMOND, channel: "agent" });
   assert.deepEqual(r.result, { taskId: 1000, project: "Homelab", template: "Nightly backup", status: "waiting", options: { survey: { target: "nas", keep: 7 }, dryRun: true } });
-  assert.deepEqual(posts(s).map((p) => p.body), [{ template_id: 10, message: "Started by a Friday agent for Raymond", environment: JSON.stringify({ target: "nas", keep: 7 }), dry_run: true }]);
+  assert.deepEqual(posts(s).map((p) => p.body), [{ template_id: 10, message: "Started by a Friday agent for Raymond", environment: JSON.stringify({ target: "nas", keep: 7 }), params: { dry_run: true } }]);
   assert.match(err(await h.call("semaphore_start_task", { template: "backup" }, { user: RAYMOND, channel: "agent" })), /needs the survey variable target/);
   assert.equal(posts(s).length, 1);
 });
