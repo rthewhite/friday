@@ -39,7 +39,7 @@ export interface Paged<T> {
 export interface DtrackClient {
   /** GET below /api (e.g. `/v1/finding`). A 404 throws `not_found` with `notFoundMessage`, else a generic one. */
   get<T>(path: string, query: Query, need: Permission, notFoundMessage?: string): Promise<T>;
-  /** GET below /api; a 404 is `undefined`. */
+  /** GET below /api; a 404, a 204 or an empty body is `undefined`. */
   find<T>(path: string, query: Query, need: Permission): Promise<T | undefined>;
   /** A paginated v1 GET (pageNumber/pageSize, X-Total-Count), read until the end or `cap` rows; pages of min(100, cap). */
   pages<T>(path: string, query: Query, need: Permission, cap: number): Promise<Paged<T>>;
@@ -168,8 +168,15 @@ export function createDtrackClient(opts: ClientOptions): DtrackClient {
     },
     async find<T>(path: string, query: Query, need: Permission): Promise<T | undefined> {
       const res = await send("GET", path, query, need);
-      if (res.status === 404) return undefined;
-      return read<T>(res, "GET", path);
+      if (res.status === 404 || res.status === 204) return undefined;
+      const text = await res.text().catch(() => "");
+      if (!text.trim()) return undefined;
+      try {
+        return JSON.parse(text) as T;
+      } catch {
+        log.error("Dependency-Track response could not be read", { method: "GET", path, status: res.status });
+        throw unavailable(`unreadable response, HTTP ${res.status}`, res.status);
+      }
     },
     async pages<T>(path: string, query: Query, need: Permission, cap: number): Promise<Paged<T>> {
       const rows: T[] = [];

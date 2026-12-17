@@ -132,7 +132,7 @@ context: |
   control)|not_found|redirect|version|unavailable|invalid; key redacted from quoted text. Read tools (voice, chat,
   agent): dtrack_vulnerability_impact (id normalised in src/ids.ts; records looked up in NVD/GITHUB/OSV per id kind,
   aliases added, at most 10 ids; GET /api/v1/finding textSearchField=VULNERABILITY_ID showSuppressed=true per id,
-  LIKE substring matches dropped, 500 rows in all; per project open vs triaged (suppressed, NOT_AFFECTED,
+  LIKE substring matches dropped (ids compared ignoring case), 500 rows in all; per project open vs triaged (suppressed, NOT_AFFECTED,
   FALSE_POSITIVE, RESOLVED), 25/10 listed with tags and classifier from /v1/project/{uuid} 4 at a time; SBOM-coverage
   note), dtrack_find_component (GET /api/v2/components name_contains|purl_prefix, version_contains,
   project_state=ACTIVE, limit 500), dtrack_project_findings (lookup with a version; else /project/concise exact name,
@@ -140,8 +140,9 @@ context: |
   dtrack_portfolio_summary. Findings carry refs (src/refs.ts, f + 4 chars, 2 h, LRU 2000, in memory). Triage on voice
   and chat only: dtrack_set_analysis previews (all checks first, current analysis via GET /api/v1/analysis) and issues
   a 5-minute single-use token bound to the user (src/tokens.ts; another user's reads as unknown and isn't used up);
-  dtrack_confirm re-reads each analysis, skips changed ones, else PUT /api/v1/analysis with comment "Set through
-  Friday by <name>", reporting updated/skipped/failed. Tests: test/fake-dtrack.ts over fixtures built from the 5.2.3
+  dtrack_confirm re-reads each analysis, skips changed ones, else PUT /api/v1/analysis (justification and response sent
+  only when they change; leaving NOT_AFFECTED clears the justification) with comment "Set through Friday by <name>",
+  reporting updated/skipped/failed. Tests: test/fake-dtrack.ts over fixtures built from the 5.2.3
   source (test/fixtures/README.md).
   Calendar: modules/calendar (id calendar) has two optional sources and loads when at least one has both keys
   (checked in init). The Work calendar (src/work.ts, src/intake.ts): INTAKE_URL + secret INTAKE_KEY; the

@@ -34,7 +34,30 @@ export interface SetAnalysisArgs {
 /** The analysis Dependency-Track has for a finding (GET /api/v1/analysis, AnalysisTrailResponse). */
 interface Analysis {
   analysisState?: string;
+  analysisJustification?: string;
+  analysisResponse?: string;
   isSuppressed?: boolean;
+}
+
+/** A finding's analysis as previews show it; NOT_SET where Dependency-Track has none. */
+export interface AnalysisView {
+  state: string;
+  justification: string;
+  response: string;
+  suppressed: boolean;
+}
+
+/**
+ * What a decision makes of an analysis. Leaving NOT_AFFECTED clears the justification (it only means something there);
+ * a justification or response the decision doesn't give stays as it was, and so does suppression.
+ */
+export function outcome(before: AnalysisView, d: Decision): AnalysisView {
+  return {
+    state: d.state,
+    justification: d.state === "NOT_AFFECTED" ? (d.justification ?? before.justification) : "NOT_SET",
+    response: d.response ?? before.response,
+    suppressed: d.suppress ?? before.suppressed,
+  };
 }
 
 function oneOf(value: unknown, allowed: readonly string[], name: string, required: boolean): string | undefined {
@@ -72,13 +95,18 @@ function parse(args: SetAnalysisArgs, refs: FindingRefs): { decision: Decision; 
   return { decision, findings };
 }
 
-async function currentAnalysis(client: DtrackClient, ref: FindingRef): Promise<{ state: string; suppressed: boolean }> {
+async function currentAnalysis(client: DtrackClient, ref: FindingRef): Promise<AnalysisView> {
   const a = await client.find<Analysis>(
     "/v1/analysis",
     { project: ref.projectUuid, component: ref.componentUuid, vulnerability: ref.vulnUuid },
     "VIEW_VULNERABILITY",
   );
-  return { state: a?.analysisState ?? "NOT_SET", suppressed: !!a?.isSuppressed };
+  return {
+    state: a?.analysisState ?? "NOT_SET",
+    justification: a?.analysisJustification ?? "NOT_SET",
+    response: a?.analysisResponse ?? "NOT_SET",
+    suppressed: !!a?.isSuppressed,
+  };
 }
 
 const describe = (id: string, ref: FindingRef) => ({ ref: id, project: ref.project, component: ref.component, vulnId: ref.vulnId });
@@ -94,8 +122,8 @@ export async function previewAnalysis(
   const out: Record<string, unknown> = {
     changes: withBefore.map((f) => ({
       ...describe(f.id, f.ref),
-      from: { state: f.before.state, suppressed: f.before.suppressed },
-      to: { state: decision.state, suppressed: decision.suppress ?? f.before.suppressed },
+      from: f.before,
+      to: outcome(f.before, decision),
     })),
   };
   if (decision.justification) out.justification = decision.justification;
@@ -132,8 +160,10 @@ export async function confirmAnalysis(
         analysisDetails: decision.details,
         comment,
       };
-      if (decision.justification) body.analysisJustification = decision.justification;
-      if (decision.response) body.analysisResponse = decision.response;
+      // Sent only when it changes something: Dependency-Track keeps a field the body leaves out.
+      const to = outcome(now, decision);
+      if (to.justification !== now.justification) body.analysisJustification = to.justification;
+      if (to.response !== now.response) body.analysisResponse = to.response;
       if (decision.suppress !== undefined) body.isSuppressed = decision.suppress;
       const after = await client.put<Analysis>("/v1/analysis", body, "VULNERABILITY_ANALYSIS_UPDATE");
       updated.push({ ...base, state: after.analysisState ?? decision.state, suppressed: after.isSuppressed ?? decision.suppress ?? now.suppressed });

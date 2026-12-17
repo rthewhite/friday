@@ -23,7 +23,7 @@ export interface PendingTriage {
   userId: string | null;
   decision: Decision;
   /** Each finding with its analysis as the preview showed it. */
-  findings: { id: string; ref: FindingRef; before: { state: string; suppressed: boolean } }[];
+  findings: { id: string; ref: FindingRef; before: { state: string; justification: string; response: string; suppressed: boolean } }[];
 }
 
 const UNKNOWN = "That confirmation token is unknown or was already used, so nothing changed. Preview the change again with dtrack_set_analysis.";

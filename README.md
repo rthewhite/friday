@@ -555,7 +555,7 @@ Setup: create a key at [developer.tomtom.com](https://developer.tomtom.com) with
 Every finding in a result has a short `ref` (`f7k2q`), valid for 2 hours. Triage works through refs, on voice and chat only:
 
 - `dtrack_set_analysis` (`findings`: refs, `state`, optional `justification` (only with `NOT_AFFECTED`), `response` and `suppress`, and a required `details`, the reason) changes nothing. It shows each finding's current and new analysis and returns a token that works once, for 5 minutes, and only for the user who previewed it.
-- `dtrack_confirm` (`token`), once the user agreed, records the decision in Dependency-Track with the comment "Set through Friday by <name>". A finding whose analysis someone changed since the preview is skipped rather than overwritten.
+- `dtrack_confirm` (`token`), once the user agreed, records the decision in Dependency-Track with the comment "Set through Friday by <name>". A finding whose analysis someone changed since the preview is skipped rather than overwritten. Moving a finding away from `NOT_AFFECTED` clears its justification; a vendor response or suppression the decision doesn't mention stays as it was, and the preview shows both.
 
 Agents get only the read tools, because a confirmation token would expire before an approval. A scheduled agent can still report new criticals.
 

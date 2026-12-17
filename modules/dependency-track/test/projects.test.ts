@@ -117,9 +117,18 @@ test("more than 50 findings: 50 listed and the rest counted", async () => {
   assert.equal(r.findings[0].vulnId, "CVE-2026-1000");
 });
 
-test("a project without metrics yet is listed without counts", async () => {
+test("a project whose metrics weren't computed yet gets the zeroed counts Dependency-Track answers", async () => {
   const fake = fakeDtrack();
   delete fake.state.projectMetrics["a2000000-0000-4000-8000-000000000001"];
+  const { h } = await host(fake);
+  const r = await ok(h, "dtrack_project_findings", { project: "web-01" });
+  assert.deepEqual(r.counts, { critical: 0, high: 0, medium: 0, low: 0, unassigned: 0, suppressed: 0, total: 0 });
+  assert.equal(r.findings.length, 4);
+});
+
+test("metrics answered with no content leave the counts out", async () => {
+  const fake = fakeDtrack();
+  fake.override = (q) => (q.path.startsWith("/api/v1/metrics/project/") ? new Response(null, { status: 204 }) : undefined);
   const { h } = await host(fake);
   const r = await ok(h, "dtrack_project_findings", { project: "web-01" });
   assert.equal(r.counts, undefined);

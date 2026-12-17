@@ -56,7 +56,7 @@ export async function vulnerabilityImpact(client: DtrackClient, refs: FindingRef
   );
   const found = records.filter((r): r is VulnRecord => !!r);
   const ids = [...new Set([id, ...found.flatMap((r) => [r.vulnId, ...aliasIds(r.aliases)])])].slice(0, MAX_IDS);
-  const wanted = new Set(ids);
+  const wanted = new Set(ids.map((i) => i.toLowerCase()));
 
   const rows = new Map<string, FindingRow>();
   let read = 0;
@@ -76,7 +76,7 @@ export async function vulnerabilityImpact(client: DtrackClient, refs: FindingRef
     read += page.rows.length;
     if (page.incomplete) incomplete = true;
     for (const f of page.rows) {
-      if (!wanted.has(f.vulnerability?.vulnId)) continue; // substring matches of a longer id
+      if (!wanted.has(String(f.vulnerability?.vulnId ?? "").toLowerCase())) continue; // substring matches of a longer id
       rows.set(`${f.component.uuid}:${f.vulnerability.uuid}`, f);
     }
   }

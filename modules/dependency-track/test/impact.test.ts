@@ -155,3 +155,12 @@ test("a bad id fails without any request", async () => {
   assert.match(String(r.result.error), /Give a vulnerability id/);
   assert.equal(fake.requests.length, 0);
 });
+
+test("Lower-case OSV id: found although Dependency-Track spells it in upper case", async () => {
+  const fake = fakeDtrack();
+  const base = fake.state.findings[5]!; // openssl on web-01
+  fake.state.findings.push({ ...base, vulnerability: { ...base.vulnerability, uuid: "a1000000-0000-4000-8000-0000000000aa", source: "OSV", vulnId: "PYSEC-2021-19", aliases: [] } });
+  const r = await impact(fake, "pysec-2021-19");
+  assert.deepEqual(r.affected.map((p: Json) => [p.name, p.findings[0].vulnId]), [["web-01", "PYSEC-2021-19"]]);
+  assert.equal(fake.to("/api/v1/finding")[0]!.query.get("textSearchInput"), "PYSEC-2021-19");
+});

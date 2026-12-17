@@ -29,7 +29,9 @@ export interface FakeState {
   findings: Json[];
   projects: Json[];
   components: Json[];
-  portfolioMetrics: Json;
+  /** null before Dependency-Track's first metrics run: answered with an empty 204, as Response.ok(null) is. */
+  portfolioMetrics: Json | null;
+  /** A project without an entry gets zeroed metrics, as 5.2.3 answers for a project whose metrics weren't computed. */
   projectMetrics: Record<string, Json>;
   /** Analyses keyed by `<componentUuid>:<vulnerabilityUuid>`. */
   analyses: Map<string, Json>;
@@ -154,10 +156,13 @@ function route(state: FakeState, req: FakeRequest): Response {
     const p = state.projects.find((x) => x.uuid === m![1]);
     return p ? json(p) : text("The project could not be found.", 404);
   }
-  if (method === "GET" && path === "/api/v1/metrics/portfolio/current") return json(state.portfolioMetrics);
+  if (method === "GET" && path === "/api/v1/metrics/portfolio/current") {
+    return state.portfolioMetrics ? json(state.portfolioMetrics) : new Response(null, { status: 204 });
+  }
   if (method === "GET" && (m = path.match(/^\/api\/v1\/metrics\/project\/([^/]+)\/current$/))) {
-    const metrics = state.projectMetrics[m[1]!];
-    return metrics ? json(metrics) : text("The project could not be found.", 404);
+    if (!state.projects.some((p) => p.uuid === m![1])) return text("Project could not be found", 404);
+    const now = Date.now();
+    return json(state.projectMetrics[m[1]!] ?? { critical: 0, high: 0, medium: 0, low: 0, unassigned: 0, firstOccurrence: now, lastOccurrence: now });
   }
   if (method === "GET" && path === "/api/v2/components") {
     const active = new Set(state.projects.filter((p) => p.active).map((p) => p.uuid));

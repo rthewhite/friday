@@ -11,6 +11,12 @@ test("GHSA id: upper-case prefix, lower-case rest", () => {
   assert.equal(normalizeId("ghsa-JFH8-C2JP-5V3Q"), "GHSA-jfh8-c2jp-5v3q");
 });
 
+test("Lower-case OSV id: the letters before the first - are upper-cased", () => {
+  assert.equal(normalizeId("pysec-2021-19"), "PYSEC-2021-19");
+  assert.equal(normalizeId("go-2022-0603"), "GO-2022-0603");
+  assert.equal(normalizeId("Rustsec-2023-0001"), "RUSTSEC-2023-0001");
+});
+
 test("other ids are used as given", () => {
   assert.equal(normalizeId("PYSEC-2021-19"), "PYSEC-2021-19");
   assert.equal(normalizeId("GO-2022-0603"), "GO-2022-0603");
@@ -28,6 +34,8 @@ test("empty, too long and bad-character ids are refused", () => {
   refused("CVE-2021-44228; DROP", /isn't a vulnerability id/);
   refused("CVE 2021 44228", /isn't a vulnerability id/);
   refused("../../etc", /isn't a vulnerability id/);
+  refused("..", /isn't a vulnerability id/);
+  refused(".:-", /isn't a vulnerability id/);
   assert.equal(normalizeId("A".repeat(64)), "A".repeat(64));
 });
 

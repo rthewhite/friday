@@ -27,8 +27,16 @@ test("Preview not affected: current and new analysis per finding, a token, and n
   const { h, fake, web01, batch02 } = await setup();
   const r = await ok(h, "dtrack_set_analysis", notAffected([web01, batch02]));
   assert.deepEqual(r.changes, [
-    { ref: web01, project: "web-01", component: "log4j-core 2.14.1", vulnId: "CVE-2021-44228", from: { state: "NOT_SET", suppressed: false }, to: { state: "NOT_AFFECTED", suppressed: true } },
-    { ref: batch02, project: "batch-02 2026.12", component: "log4j-core 2.14.1", vulnId: "CVE-2021-44228", from: { state: "IN_TRIAGE", suppressed: false }, to: { state: "NOT_AFFECTED", suppressed: true } },
+    {
+      ref: web01, project: "web-01", component: "log4j-core 2.14.1", vulnId: "CVE-2021-44228",
+      from: { state: "NOT_SET", justification: "NOT_SET", response: "NOT_SET", suppressed: false },
+      to: { state: "NOT_AFFECTED", justification: "CODE_NOT_REACHABLE", response: "NOT_SET", suppressed: true },
+    },
+    {
+      ref: batch02, project: "batch-02 2026.12", component: "log4j-core 2.14.1", vulnId: "CVE-2021-44228",
+      from: { state: "IN_TRIAGE", justification: "NOT_SET", response: "NOT_SET", suppressed: false },
+      to: { state: "NOT_AFFECTED", justification: "CODE_NOT_REACHABLE", response: "NOT_SET", suppressed: true },
+    },
   ]);
   assert.equal(r.justification, "CODE_NOT_REACHABLE");
   assert.equal(r.details, "JNDI lookups disabled");
@@ -165,4 +173,20 @@ test("Expired ref: dtrack_set_analysis refuses a ref listed 3 hours ago and make
   const err = await fails(h, "dtrack_set_analysis", { findings: [ref], state: "IN_TRIAGE", details: "Checking" });
   assert.match(err, /expired.*List the findings again/);
   assert.equal(fake.requests.length, 0);
+});
+
+test("Leaving not affected: the justification is cleared, an untouched response is kept", async () => {
+  const { h, fake, web01 } = await setup();
+  const key = `${WEB01.component}:${LOG4SHELL}`;
+  fake.state.analyses.set(key, { analysisState: "NOT_AFFECTED", analysisJustification: "CODE_NOT_REACHABLE", analysisResponse: "WILL_NOT_FIX", isSuppressed: false });
+  const preview = await ok(h, "dtrack_set_analysis", { findings: [web01], state: "EXPLOITABLE", details: "Reachable after all" });
+  assert.deepEqual(preview.changes[0].from, { state: "NOT_AFFECTED", justification: "CODE_NOT_REACHABLE", response: "WILL_NOT_FIX", suppressed: false });
+  assert.deepEqual(preview.changes[0].to, { state: "EXPLOITABLE", justification: "NOT_SET", response: "WILL_NOT_FIX", suppressed: false });
+  await ok(h, "dtrack_confirm", { token: preview.token });
+  const body = fake.to("/api/v1/analysis", "PUT")[0]!.body!;
+  assert.equal(body.analysisJustification, "NOT_SET");
+  assert.equal("analysisResponse" in body, false);
+  assert.equal("isSuppressed" in body, false);
+  const stored = fake.state.analyses.get(key)!;
+  assert.deepEqual([stored.analysisState, stored.analysisJustification, stored.analysisResponse], ["EXPLOITABLE", "NOT_SET", "WILL_NOT_FIX"]);
 });

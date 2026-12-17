@@ -202,3 +202,14 @@ test("a cap below 100 asks for pages of that size", async () => {
   assert.equal(r.incomplete, true);
   assert.deepEqual(fake.to("/api/v1/finding").map((q) => [q.query.get("pageNumber"), q.query.get("pageSize")]), [["1", "11"]]);
 });
+
+test("find answers undefined for a 204 or an empty body, and fails on a body that isn't JSON", async () => {
+  const { fake, client } = setup();
+  fake.override = (q) =>
+    q.path === "/api/v1/a" ? new Response(null, { status: 204 }) :
+    q.path === "/api/v1/b" ? new Response("", { status: 200 }) :
+    q.path === "/api/v1/c" ? new Response("<html>", { status: 200 }) : undefined;
+  assert.equal(await client.find("/v1/a", {}, "VIEW_PORTFOLIO"), undefined);
+  assert.equal(await client.find("/v1/b", {}, "VIEW_PORTFOLIO"), undefined);
+  await assert.rejects(client.find("/v1/c", {}, "VIEW_PORTFOLIO"), isKind("unavailable", /unreadable response/));
+});

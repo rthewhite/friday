@@ -134,7 +134,8 @@ function projectView(p: ProjectRecord): Record<string, unknown> {
 }
 
 export async function portfolioSummary(client: DtrackClient): Promise<Record<string, unknown>> {
-  const m = await client.get<Metrics>("/v1/metrics/portfolio/current", {}, "VIEW_PORTFOLIO");
+  const m = await client.find<Metrics>("/v1/metrics/portfolio/current", {}, "VIEW_PORTFOLIO");
+  if (!m) return { note: "Dependency-Track hasn't computed portfolio metrics yet. Try again in a few minutes." };
   const out: Record<string, unknown> = {
     projects: m.projects ?? 0,
     vulnerableProjects: m.vulnerableProjects ?? 0,
