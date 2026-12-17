@@ -52,10 +52,11 @@ test("one project asked for", async () => {
 test("templates are compact: app (ansible when empty), description when set, survey with values and defaults", async () => {
   const h = await host();
   const r = (await h.call("semaphore_list_templates", { project: "Homelab" })).result as { projects: { templates: unknown[] }[] };
-  const [deploy, , backup, prune, rotate] = r.projects[0]!.templates;
-  assert.deepEqual(deploy, { id: 12, name: "Deploy", app: "ansible" });
+  const [deploy, core, backup, prune, rotate] = r.projects[0]!.templates;
+  assert.deepEqual(deploy, { id: 12, name: "Deploy", app: "ansible", options: ["dryRun", "diff"] });
+  assert.deepEqual(core, { id: 11, name: "Deploy core", app: "ansible", options: ["dryRun", "diff", "limit"] });
   assert.deepEqual(backup, {
-    id: 10, name: "Nightly backup", app: "ansible", description: "Back up the NAS shares",
+    id: 10, name: "Nightly backup", app: "ansible", description: "Back up the NAS shares", options: ["dryRun", "diff"],
     survey: [
       { name: "target", title: "Target", type: "enum", required: true, values: ["nas", "cloud"] },
       { name: "keep", type: "int", required: false, default: "7" },
@@ -64,6 +65,12 @@ test("templates are compact: app (ansible when empty), description when set, sur
   });
   assert.deepEqual(prune, { id: 14, name: "Prune images", app: "bash", survey: [{ name: "token", type: "secret", required: false }] });
   assert.deepEqual(rotate, { id: 13, name: "Rotate secrets", app: "bash", survey: [{ name: "vault_password", type: "secret", required: true }] });
+});
+
+test("run options follow the template: none for Bash, none when an Ansible template hides them all", async () => {
+  const h = await host();
+  const r = (await h.call("semaphore_list_templates", { project: "Media" })).result as { projects: { templates: Record<string, unknown>[] }[] };
+  assert.deepEqual(r.projects[0]!.templates.map((t) => [t.name, t.options]), [["Café cleanup", undefined], ["Deploy jellyfin", undefined]]);
 });
 
 test("a secret variable's default is never shown", async () => {

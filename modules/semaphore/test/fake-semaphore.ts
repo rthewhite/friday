@@ -30,6 +30,7 @@ export interface FakeTemplate {
   description?: string;
   playbook?: string;
   survey_vars?: FakeSurveyVar[] | null;
+  task_params?: { allow_override_limit?: boolean; hide_dry_run?: boolean; hide_diff?: boolean };
 }
 
 export interface FakeTask {

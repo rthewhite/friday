@@ -98,6 +98,23 @@ test("dry run, diff and limit on Ansible are previewed and sent in the POST body
   ]);
 });
 
+test("a limit is refused when the template doesn't allow overriding it, because Semaphore would ignore it", async () => {
+  const { s, make } = setup();
+  const h = await make();
+  assert.match(err(await h.call("semaphore_run_task", { template: "Deploy", limit: "nas" })),
+    /Deploy doesn't allow overriding the host limit, so SemaphoreUI would run it on every host\./);
+  assert.match(err(await h.call("semaphore_start_task", { template: "Deploy", limit: "nas" }, { user: RAYMOND, channel: "agent" })), /doesn't allow overriding the host limit/);
+  assert.equal(posts(s).length, 0);
+});
+
+test("dry run and diff are refused when the template hides them", async () => {
+  const { make } = setup();
+  const h = await make();
+  assert.match(err(await h.call("semaphore_run_task", { template: "Deploy jellyfin", dryRun: true })), /Deploy jellyfin doesn't offer a dry run/);
+  assert.match(err(await h.call("semaphore_run_task", { template: "Deploy jellyfin", diff: true })), /Deploy jellyfin doesn't offer diff/);
+  assert.ok(!("error" in (await h.call("semaphore_run_task", { template: "Deploy jellyfin" })).result));
+});
+
 test("Ansible options on a Bash template are refused; false flags are not 'setting' them", async () => {
   const { make } = setup();
   const h = await make();

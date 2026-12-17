@@ -3,7 +3,7 @@
  * and the exact body `POST /project/{p}/tasks` will get.
  */
 import { SemaphoreError } from "./client.js";
-import { appOf } from "./templates.js";
+import { appOf, runOptionsOf } from "./templates.js";
 import type { SurveyVar, Template } from "./types.js";
 
 export interface RunArgs {
@@ -124,6 +124,14 @@ export function checkRunOptions(template: Template, args: RunArgs, userName?: st
   }
   if ((dryRun || diff || limit !== undefined) && appOf(template) !== "ansible") {
     fail(`Dry run, diff and limit apply only to Ansible templates, and ${template.name} runs ${appOf(template)}.`);
+  }
+  // Semaphore applies these per the template's own settings and silently drops the rest, so refuse what it would drop.
+  const allowed = runOptionsOf(template);
+  if (dryRun && !allowed.includes("dryRun")) fail(`${template.name} doesn't offer a dry run (it's hidden on the template in SemaphoreUI).`);
+  if (diff && !allowed.includes("diff")) fail(`${template.name} doesn't offer diff (it's hidden on the template in SemaphoreUI).`);
+  if (limit !== undefined && !allowed.includes("limit")) {
+    fail(`${template.name} doesn't allow overriding the host limit, so SemaphoreUI would run it on every host. ` +
+      "Run it without a limit, or allow overriding the limit on the template in SemaphoreUI.");
   }
 
   const body: TaskRequest = {

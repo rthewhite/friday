@@ -28,13 +28,30 @@ export function surveyView(v: SurveyVar): SurveyView {
   };
 }
 
+/**
+ * The run options a task of this template may set, as Semaphore applies them: dry run and diff unless the template
+ * hides them, limit only when it allows overriding it (otherwise Semaphore stores the limit and silently ignores it).
+ * None for templates that don't run Ansible.
+ */
+export function runOptionsOf(t: Template): ("dryRun" | "diff" | "limit")[] {
+  if (appOf(t) !== "ansible") return [];
+  const p = t.task_params ?? {};
+  return [
+    ...(p.hide_dry_run === true ? [] : ["dryRun" as const]),
+    ...(p.hide_diff === true ? [] : ["diff" as const]),
+    ...(p.allow_override_limit === true ? ["limit" as const] : []),
+  ];
+}
+
 export function templateView(t: Template) {
   const survey = (t.survey_vars ?? []).map(surveyView);
+  const options = runOptionsOf(t);
   return {
     id: t.id,
     name: t.name,
     app: appOf(t),
     ...(t.description?.trim() && { description: t.description.trim() }),
+    ...(options.length && { options }),
     ...(survey.length && { survey }),
   };
 }

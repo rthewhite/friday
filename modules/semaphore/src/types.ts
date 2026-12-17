@@ -24,6 +24,16 @@ export interface Template {
   app?: string;
   description?: string | null;
   survey_vars?: SurveyVar[] | null;
+  /** Which run options a task may set (Semaphore 2.13+, `AnsibleTemplateParams`); omitted when empty. */
+  task_params?: TemplateTaskParams | null;
+}
+
+export interface TemplateTaskParams {
+  /** Without it, a task's `params.limit` is stored but not applied. */
+  allow_override_limit?: boolean;
+  /** Dry run (`--check`) and diff are applied unless the template hides them. */
+  hide_dry_run?: boolean;
+  hide_diff?: boolean;
 }
 
 export interface Task {

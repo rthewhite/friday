@@ -36,7 +36,7 @@ What Friday can see and start SHALL be exactly what the Semaphore user behind th
 
 ### Requirement: Listing projects and templates
 
-`semaphore_list_templates` SHALL take an optional `project` and return, for each project the token can see (or only the named one), its `id`, `name` and `templates`. Each template SHALL have `id`, `name`, `app` (e.g. `ansible`, `terraform`, `bash`), `description` when not empty, and `survey` when the template has survey variables: each with `name`, `title` when set, `type`, `required`, `values` (the allowed choices) when it has them and `default` when set. A secret survey variable SHALL be listed with `type: secret` and no default. Templates SHALL be sorted by name.
+`semaphore_list_templates` SHALL take an optional `project` and return, for each project the token can see (or only the named one), its `id`, `name` and `templates`. Each template SHALL have `id`, `name`, `app` (e.g. `ansible`, `terraform`, `bash`), `description` when not empty, `options` when it is an Ansible template that allows any run option (the subset of `dryRun`, `diff` and `limit` the template lets a task set), and `survey` when the template has survey variables: each with `name`, `title` when set, `type`, `required`, `values` (the allowed choices) when it has them and `default` when set. A secret survey variable SHALL be listed with `type: secret` and no default. Templates SHALL be sorted by name.
 
 #### Scenario: Two projects
 - **WHEN** the token sees projects `Homelab` and `Media`, each with templates
@@ -45,6 +45,10 @@ What Friday can see and start SHALL be exactly what the Semaphore user behind th
 #### Scenario: One project asked for
 - **WHEN** called with `project: "homelab"`
 - **THEN** only the `Homelab` project and its templates are returned
+
+#### Scenario: Run options shown
+- **WHEN** Ansible template `Ping` doesn't hide dry run or diff and doesn't allow overriding the limit
+- **THEN** its `options` are `["dryRun", "diff"]`
 
 #### Scenario: Survey shown
 - **WHEN** template `Backup` has a required survey variable `target` with values `nas` and `cloud`
@@ -92,7 +96,7 @@ A task SHALL be named by its numeric id. Without `project`, the task SHALL be lo
 
 `semaphore_run_task` SHALL accept:
 - `survey`: an object from survey variable name to value. Every name SHALL be one of the template's survey variables. A required variable without a default SHALL be given. An `int` variable SHALL be an integer. A variable with allowed values SHALL get one of them. A `secret` variable SHALL be refused, with a message saying to start such runs in Semaphore. A template whose required secret variable has no default SHALL be refused the same way.
-- `dryRun`, `diff` (booleans) and `limit` (a non-empty string of hosts or groups), only for Ansible templates. For other templates, setting any of them SHALL fail the tool.
+- `dryRun`, `diff` (booleans) and `limit` (a non-empty string of hosts or groups), only for Ansible templates. For other templates, setting any of them SHALL fail the tool. Semaphore applies them per the template's own settings and silently drops the rest, so Friday SHALL refuse them the same way: `dryRun` when the template hides dry run, `diff` when it hides diff, and `limit` unless the template allows overriding the limit. The message for a refused limit SHALL say Semaphore would otherwise run on every host.
 
 A non-secret survey variable not given SHALL get its default, shown in the preview, as Semaphore's own form fills it in. A value from a list of allowed values SHALL be matched without regard to case and sent as listed. `dryRun` or `diff` set to false counts as not set. Survey values SHALL be sent to Semaphore as the task's environment, the way Semaphore's own UI sends them. Every task Friday starts SHALL carry the message `Started by Friday for <user name>`, or `Started by Friday` for a call without a user. A task an agent starts SHALL say `Started by a Friday agent for <user name>`.
 
@@ -113,8 +117,16 @@ A non-secret survey variable not given SHALL get its default, shown in the previ
 - **THEN** `semaphore_run_task` fails saying to start this template in Semaphore itself
 
 #### Scenario: Dry run on Ansible
-- **WHEN** `dryRun: true` and `limit: "nas"` are given for an Ansible template
+- **WHEN** `dryRun: true` and `limit: "nas"` are given for an Ansible template that allows overriding the limit
 - **THEN** the preview shows both, and confirming starts the task with check mode and the limit
+
+#### Scenario: Limit the template doesn't allow
+- **WHEN** `limit: "nas"` is given for an Ansible template that doesn't allow overriding the limit
+- **THEN** the tool fails saying the template doesn't allow overriding the host limit, so Semaphore would run it on every host, and nothing is previewed or started
+
+#### Scenario: Dry run hidden on the template
+- **WHEN** `dryRun: true` is given for a template that hides dry run
+- **THEN** the tool fails saying the template doesn't offer a dry run
 
 #### Scenario: Ansible options on a Bash template
 - **WHEN** `dryRun: true` is given for a template whose app is `bash`
