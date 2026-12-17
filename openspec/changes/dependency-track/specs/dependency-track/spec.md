@@ -137,7 +137,7 @@ When no record and no finding is found, the result SHALL say Dependency-Track do
 
 The project SHALL be resolved as follows. With a `version`, it is the project with exactly that name and version. Without one, it is the active project with exactly that name, and when several versions are active, the one flagged as latest. When there is no exact match, active projects whose name contains the text are offered: one candidate is used, several are refused with up to 10 names to choose from, and none is refused saying no project matches.
 
-The result SHALL give the project (`name`, `version`, `tags`, `classifier`, last BOM import), its current counts (critical, high, medium, low, unassigned, suppressed and total findings) as Dependency-Track reports them (it reports zeros for a project whose metrics it hasn't computed yet, and the counts are left out when it answers with no content), and its findings, most severe first, then by vulnerability id. Each finding has the vulnerability id, severity, title (when set), the component `name`, `version`, `purl` (when set), the analysis `state` (when set), `suppressed` (only when true) and a `ref`. Without `includeSuppressed`, suppressed findings and findings with state `NOT_AFFECTED`, `FALSE_POSITIVE` or `RESOLVED` SHALL be left out. At most 50 findings SHALL be listed, followed by the count of the ones left out.
+The result SHALL give the project (`name`, `version`, `tags`, `classifier`, last BOM import), its current counts (critical, high, medium, low, unassigned, suppressed and total findings) as Dependency-Track reports them (it reports zeros for a project whose metrics it hasn't computed yet, and the counts are left out when it answers with no content), and its findings, most severe first, then by vulnerability id. Each finding has the vulnerability id, severity, title (when set), the component `name`, `version`, `purl` (when set), the analysis `state` (when set), `suppressed` (only when true) and a `ref`. Without `includeSuppressed`, suppressed findings and findings with state `NOT_AFFECTED`, `FALSE_POSITIVE` or `RESOLVED` SHALL be left out. At most 50 findings SHALL be listed, followed by the count of the ones left out. Findings SHALL be read from Dependency-Track most severe first, at most 500. When the project has more, the result SHALL say it is incomplete and give no count of the ones left out, unless `minSeverity` is given and the findings read already go below it, which makes the list complete for that severity.
 
 #### Scenario: Host by name
 - **WHEN** called with `project: "web-01"` and one active project has that exact name
@@ -150,6 +150,11 @@ The result SHALL give the project (`name`, `version`, `tags`, `classifier`, last
 #### Scenario: Minimum severity
 - **WHEN** called with `minSeverity: "HIGH"`
 - **THEN** only critical and high findings are listed, and the counts still cover every severity
+
+#### Scenario: More findings than Friday reads
+- **WHEN** the project has 1,409 open findings, 69 of them critical
+- **THEN** the 500 most severe are read, the 50 listed are all critical, and the result says it is incomplete
+- **AND** with `minSeverity: "CRITICAL"` the result lists 50 of the 69 criticals with 19 left out, and isn't marked incomplete
 
 ### Requirement: Portfolio summary
 

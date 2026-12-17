@@ -77,8 +77,17 @@ export async function projectFindings(client: DtrackClient, refs: FindingRefs, a
   const [project, metrics, findings] = await Promise.all([
     client.get<ProjectRecord>(`/v1/project/${encodeURIComponent(uuid)}`, {}, "VIEW_PORTFOLIO", `The project ${name} no longer exists in Dependency-Track.`),
     client.find<Metrics>(`/v1/metrics/project/${encodeURIComponent(uuid)}/current`, {}, "VIEW_PORTFOLIO"),
-    client.pages<FindingRow>(`/v1/finding/project/${encodeURIComponent(uuid)}`, includeSuppressed ? { suppressed: true } : {}, "VIEW_VULNERABILITY", MAX_FINDINGS_READ),
+    // Most severe first, so the findings read are the worst ones when the project has more than Friday reads.
+    client.pages<FindingRow>(
+      `/v1/finding/project/${encodeURIComponent(uuid)}`,
+      { ...(includeSuppressed ? { suppressed: true } : {}), sortName: "vulnerability.severity", sortOrder: "desc" },
+      "VIEW_VULNERABILITY",
+      MAX_FINDINGS_READ,
+    ),
   ]);
+  // Past the cap the list is still complete for minSeverity when the findings read already go below it.
+  const last = findings.rows.at(-1);
+  const incomplete = findings.incomplete && !(min && last && severityOrder(last.vulnerability.severity) > severityOrder(min));
 
   let rows = findings.rows;
   if (!includeSuppressed) rows = rows.filter((f) => !isClosed(f));
@@ -112,10 +121,13 @@ export async function projectFindings(client: DtrackClient, refs: FindingRefs, a
     });
     return view;
   });
-  if (rows.length > MAX_FINDINGS_LISTED) out.findingsNotListed = rows.length - MAX_FINDINGS_LISTED;
-  if (findings.incomplete) {
+  if (incomplete) {
     out.incomplete = true;
-    out.note = `The project has more findings than Friday reads (${MAX_FINDINGS_READ}), so this list is incomplete.`;
+    out.note =
+      `Friday reads the ${MAX_FINDINGS_READ} most severe of the project's ${findings.total ?? "many"} findings, so less severe ones are left out` +
+      `${min ? `, and there may be more of ${min} or worse` : ""}.${out.counts ? " The counts cover all of them." : ""}`;
+  } else if (rows.length > MAX_FINDINGS_LISTED) {
+    out.findingsNotListed = rows.length - MAX_FINDINGS_LISTED;
   } else if (!rows.length) {
     out.note = `${label(project.name, project.version)} has no ${includeSuppressed ? "" : "open "}findings${min ? ` of ${min} or worse` : ""}.`;
   }

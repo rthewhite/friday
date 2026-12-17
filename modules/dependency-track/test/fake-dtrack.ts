@@ -80,6 +80,8 @@ export function freshState(): FakeState {
 }
 
 const json = (body: unknown, init: ResponseInit = {}) => Response.json(body, init);
+/** Dependency-Track's Severity enum, in order. */
+const SEVERITIES = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO", "UNASSIGNED"];
 const text = (body: string, status: number) => new Response(body, { status, headers: { "content-type": "text/plain" } });
 
 function page<T>(rows: T[], q: URLSearchParams): Response {
@@ -134,6 +136,15 @@ function route(state: FakeState, req: FakeRequest): Response {
     if (!state.projects.some((p) => p.uuid === uuid)) return text("The project could not be found.", 404);
     let rows = state.findings.filter((f) => f.component.project === uuid).map((f) => withAnalysis(state, f));
     if (q.get("suppressed") !== "true") rows = rows.filter((f) => !f.analysis.isSuppressed);
+    const sort = q.get("sortName");
+    if (sort && sort !== "vulnerability.severity") {
+      return json({ type: "/problems/invalid-sort-field", status: 400, title: "Invalid sort field", detail: `Sorting by field '${sort}' is not supported` }, { status: 400 });
+    }
+    if (sort) {
+      // 5.2.1 sorts by severity, CRITICAL first when descending, and keeps paging stable.
+      const desc = q.get("sortOrder") === "desc";
+      rows = [...rows].sort((a, b) => (SEVERITIES.indexOf(a.vulnerability.severity) - SEVERITIES.indexOf(b.vulnerability.severity)) * (desc ? 1 : -1));
+    }
     return page(rows, q);
   }
   if (method === "GET" && path === "/api/v1/project/lookup") {

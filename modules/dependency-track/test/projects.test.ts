@@ -134,3 +134,61 @@ test("metrics answered with no content leave the counts out", async () => {
   assert.equal(r.counts, undefined);
   assert.equal(r.findings.length, 4);
 });
+
+const WEB01 = "a2000000-0000-4000-8000-000000000001";
+
+/** Gives web-01 `counts` findings per severity, stored least severe first, as Dependency-Track might return them unsorted. */
+function bigProject(fake: ReturnType<typeof fakeDtrack>, counts: Record<string, number>) {
+  const base = fake.state.findings.find((f) => f.component.project === WEB01)!;
+  let i = 0;
+  fake.state.findings = Object.entries(counts).reverse().flatMap(([severity, n]) =>
+    Array.from({ length: n }, () => {
+      i++;
+      return {
+        ...base,
+        component: { ...base.component, uuid: `c-${i}` },
+        vulnerability: { ...base.vulnerability, uuid: `v-${i}`, vulnId: `CVE-2026-${String(i).padStart(5, "0")}`, severity },
+        analysis: { isSuppressed: false },
+      };
+    }));
+}
+
+test("a project with more findings than Friday reads: the most severe are read and listed, and the result says it is incomplete", async () => {
+  const fake = fakeDtrack();
+  bigProject(fake, { CRITICAL: 60, HIGH: 100, LOW: 500 });
+  const { h } = await host(fake);
+  const r = await ok(h, "dtrack_project_findings", { project: "web-01" });
+  const sent = fake.to(`/api/v1/finding/project/${WEB01}`);
+  assert.equal(sent.length, 5);
+  for (const req of sent) {
+    assert.equal(req.query.get("sortName"), "vulnerability.severity");
+    assert.equal(req.query.get("sortOrder"), "desc");
+  }
+  assert.equal(r.findings.length, 50);
+  assert.ok(r.findings.every((f: Json) => f.severity === "CRITICAL"));
+  assert.equal(r.incomplete, true);
+  assert.equal(r.findingsNotListed, undefined); // Friday can't count what it didn't read
+  assert.equal(r.note, "Friday reads the 500 most severe of the project's 660 findings, so less severe ones are left out. The counts cover all of them.");
+});
+
+test("past the cap, a minSeverity the findings read already go below is complete", async () => {
+  const fake = fakeDtrack();
+  bigProject(fake, { CRITICAL: 30, HIGH: 100, LOW: 500 });
+  const { h } = await host(fake);
+  const r = await ok(h, "dtrack_project_findings", { project: "web-01", minSeverity: "HIGH" });
+  assert.equal(r.incomplete, undefined);
+  assert.equal(r.note, undefined);
+  assert.deepEqual([r.findings.length, r.findingsNotListed], [50, 80]);
+  const critical = await ok(h, "dtrack_project_findings", { project: "web-01", minSeverity: "CRITICAL" });
+  assert.deepEqual([critical.findings.length, critical.incomplete, critical.findingsNotListed], [30, undefined, undefined]);
+});
+
+test("past the cap, a minSeverity the findings read don't go below says there may be more", async () => {
+  const fake = fakeDtrack();
+  bigProject(fake, { CRITICAL: 10, HIGH: 600 });
+  const { h } = await host(fake);
+  const r = await ok(h, "dtrack_project_findings", { project: "web-01", minSeverity: "HIGH" });
+  assert.equal(r.incomplete, true);
+  assert.match(r.note, /there may be more of HIGH or worse/);
+  assert.deepEqual(r.findings.slice(0, 11).map((f: Json) => f.severity), [...Array(10).fill("CRITICAL"), "HIGH"]);
+});
