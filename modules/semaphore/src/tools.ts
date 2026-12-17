@@ -2,14 +2,24 @@
  * The SemaphoreUI tools. Offered on every channel and not owner-only: module access decides who gets them, and the
  * token's Semaphore user decides what they can see and start.
  */
-import { Type, type ModuleContext } from "@friday/sdk";
+import { householdTimeZone, Type, type ModuleContext } from "@friday/sdk";
 import { clientFromConfig, SemaphoreError, type SemaphoreClient } from "./client.js";
 import type { SemaphoreOptions } from "./index.js";
-import { findTemplate, listTemplates, projectsIn } from "./resolve.js";
+import { findTask, findTemplate, listTemplates, projectsIn, taskIdOf } from "./resolve.js";
+import { outputLines, tail } from "./output.js";
 import { checkRunOptions, type RunArgs } from "./run.js";
 import { appOf, templateView } from "./templates.js";
 import { RunTokens, userKeyOf } from "./tokens.js";
-import type { Task } from "./types.js";
+import { taskView, type TaskView } from "./tasks.js";
+import type { Project, Task, TaskOutputLine, Template } from "./types.js";
+
+export const DEFAULT_TASKS = 5;
+export const MAX_TASKS = 20;
+
+const TASK_ID_PARAM = { type: Type.INTEGER, description: "The SemaphoreUI task number, e.g. 412" };
+
+const taskLimit = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) ? Math.min(MAX_TASKS, Math.max(1, Math.floor(value))) : DEFAULT_TASKS;
 
 const PROJECT_PARAM = {
   type: Type.STRING,
@@ -20,6 +30,19 @@ export function defineSemaphoreTools(ctx: ModuleContext, opts: SemaphoreOptions)
   const client = (): SemaphoreClient => clientFromConfig(ctx.config, { fetch: opts.fetch, timeoutMs: opts.timeoutMs });
   const now = opts.now ?? (() => new Date());
   const tokens = new RunTokens(now);
+  const zone = householdTimeZone(ctx.config, (m) => ctx.log.warn(m));
+
+  /** The name of a task's template, from its project's templates (undefined when it is gone). */
+  async function templateName(c: SemaphoreClient, project: Project, templateId: number): Promise<string | undefined> {
+    return (await listTemplates(c, project)).find((t) => t.id === templateId)?.name;
+  }
+
+  async function oneTask(taskId: unknown, project: string | undefined) {
+    const c = client();
+    const found = await findTask(c, taskIdOf(taskId), project);
+    const view = taskView(found.task, found.project, await templateName(c, found.project, found.task.template_id), zone(), now().getTime());
+    return { c, ...found, view };
+  }
 
   ctx.defineTool<{ project?: string }>({
     name: "semaphore_list_templates",
@@ -107,6 +130,86 @@ export function defineSemaphoreTools(ctx: ModuleContext, opts: SemaphoreOptions)
         throw new SemaphoreError(undefined, "SemaphoreUI accepted the request but didn't say which task it started: check semaphore_list_tasks.");
       }
       return { taskId: task.id, project: run.projectName, template: run.templateName, status: task.status ?? "waiting" };
+    },
+  });
+
+  ctx.defineTool<{ taskId?: number; project?: string }>({
+    name: "semaphore_task_status",
+    description:
+      "The status of one SemaphoreUI task: Semaphore's own status (waiting, running, success, error, stopped, ...), " +
+      "whether it has finished, when it was created, started and ended (household time) and how long it ran or has been running.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: { taskId: TASK_ID_PARAM, project: PROJECT_PARAM },
+      required: ["taskId"],
+    },
+    handler: async ({ taskId, project }) => (await oneTask(taskId, project)).view as unknown as Record<string, unknown>,
+  });
+
+  ctx.defineTool<{ project?: string; template?: string; limit?: number }>({
+    name: "semaphore_list_tasks",
+    description:
+      "The most recent SemaphoreUI tasks, newest first, with status, times and who started them. Give a template to see " +
+      "only its runs, e.g. to answer whether the backup ran or how the last deploy went.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        project: PROJECT_PARAM,
+        template: { type: Type.STRING, description: "Only this template's tasks: its name (or a unique part of it) or id" },
+        limit: { type: Type.INTEGER, description: `How many tasks (default ${DEFAULT_TASKS}, at most ${MAX_TASKS})` },
+      },
+    },
+    handler: async ({ project, template, limit }) => {
+      const c = client();
+      const scopes: { project: Project; templates: Template[]; only?: number }[] = [];
+      if (template !== undefined && template !== "") {
+        const found = await findTemplate(c, template, project);
+        scopes.push({ project: found.project, templates: [found.template], only: found.template.id });
+      } else {
+        for (const p of await projectsIn(c, project)) scopes.push({ project: p, templates: await listTemplates(c, p) });
+      }
+      const at = now().getTime();
+      const rows: { view: TaskView; sort: number }[] = [];
+      for (const { project: p, templates, only } of scopes) {
+        const tasks = (await c.get<Task[] | null>(`/project/${p.id}/tasks/last`, { project: p.name })) ?? [];
+        for (const t of tasks) {
+          if (only !== undefined && t.template_id !== only) continue;
+          const view = taskView(t, p, templates.find((x) => x.id === t.template_id)?.name, zone(), at, true);
+          rows.push({ view, sort: Date.parse(t.created ?? "") || 0 });
+        }
+      }
+      rows.sort((a, b) => b.sort - a.sort || b.view.id - a.view.id);
+      return { tasks: rows.slice(0, taskLimit(limit)).map((r) => r.view) };
+    },
+  });
+
+  ctx.defineTool<{ taskId?: number; project?: string; lines?: number; match?: string }>({
+    name: "semaphore_task_output",
+    description:
+      "Read the log of one SemaphoreUI task: the last lines (default 40, at most 200), or with `match` only the lines " +
+      "containing that text (case-insensitive), e.g. \"fatal\", \"failed\" or \"PLAY RECAP\". Colour codes are removed. " +
+      "Summarise what it says rather than reading lines aloud.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        taskId: TASK_ID_PARAM,
+        project: PROJECT_PARAM,
+        lines: { type: Type.INTEGER, description: "How many lines from the end (default 40, at most 200)" },
+        match: { type: Type.STRING, description: "Only lines containing this text, case-insensitive" },
+      },
+      required: ["taskId"],
+    },
+    handler: async ({ taskId, project, lines, match }) => {
+      const { c, project: p, task, view } = await oneTask(taskId, project);
+      const items = (await c.get<TaskOutputLine[] | null>(`/project/${p.id}/tasks/${task.id}/output`, { project: p.name, notFound: `Task ${task.id} wasn't found in SemaphoreUI.` })) ?? [];
+      return {
+        taskId: task.id,
+        project: p.name,
+        ...(view.template !== undefined && { template: view.template }),
+        status: view.status,
+        finished: view.finished,
+        ...tail(outputLines(items), { lines, match }),
+      };
     },
   });
 }

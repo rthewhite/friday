@@ -5,15 +5,16 @@ import { createSemaphoreModule } from "../src/index.js";
 import { fakeSemaphore } from "./fake-semaphore.js";
 import { household } from "./fixtures.js";
 
-const TOOLS = ["semaphore_list_templates"];
+const TOOLS = ["semaphore_list_templates", "semaphore_run_task", "semaphore_confirm_run", "semaphore_list_tasks", "semaphore_task_status", "semaphore_task_output"];
 
 async function host(s = fakeSemaphore(household()), extra: Parameters<typeof createTestHost>[1] = {}) {
   return createTestHost(createSemaphoreModule({ fetch: s.fetch }), { env: s.env, ...extra });
 }
 
-test("the tools are offered in voice, chat and agent, to non-owners too", async () => {
+test("the six tools are offered in voice, chat and agent, to non-owners too", async () => {
   const sanne = { id: "sanne", name: "Sanne", role: "member" as const };
   const h = await host(undefined, { user: sanne, owner: { id: "raymond", name: "Raymond" } });
+  assert.deepEqual([...h.tools].sort(), [...TOOLS].sort());
   for (const channel of ["voice", "chat", "agent"] as const) {
     for (const t of TOOLS) assert.ok(h.toolsIn(channel).includes(t), `${t} in ${channel}`);
   }

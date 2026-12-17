@@ -109,8 +109,16 @@ context: |
   or development-mode allowlist, 429 Retry-After, else unavailable), token never in messages.
   SemaphoreUI: modules/semaphore (id semaphore) talks to Semaphore's REST API (<SEMAPHORE_URL>/api, a trailing / or
   /api on the key ignored, http(s) only) with SEMAPHORE_API_TOKEN as a bearer token (secret), both required and read
-  per call; what Friday sees and starts is what the token's Semaphore user may (no Friday allowlist). Tools on every
-  channel, not ownerOnly (module access narrows them).
+  per call; what Friday sees and starts is what the token's Semaphore user may (no Friday allowlist). Six tools on every
+  channel, not ownerOnly (module access narrows them): semaphore_list_templates, semaphore_run_task (preview only, a
+  6-char 5-minute single-use token bound to the caller's user, src/tokens.ts; survey checked against survey_vars and sent
+  as `environment` JSON with defaults filled, secrets refused; dryRun/diff/limit Ansible only (app ansible or empty);
+  parametersJsonSchema for the open `survey` map), semaphore_confirm_run (POST /project/{p}/tasks, message "Started by
+  Friday for <name>"), semaphore_list_tasks (/tasks/last per project, newest first, 5/20), semaphore_task_status (raw
+  status, finished = success|error|stopped|rejected, times in FRIDAY_TIMEZONE) and semaphore_task_output (ANSI
+  stripped, last 40/200 lines or `match`, 500 chars a line, 8000 in all). Names normalized like Sonos (id, exact,
+  unique containment); tasks without a project are looked for per project. 15 s timeout, redirect manual (3xx is an
+  error), token scrubbed from Semaphore's messages. Fake server in test/fake-semaphore.ts.
   Calendar: modules/calendar (id calendar) has two optional sources and loads when at least one has both keys
   (checked in init). The Work calendar (src/work.ts, src/intake.ts): INTAKE_URL + secret INTAKE_KEY; the
   calendar/refresh job POSTs {"subject":"calendar"} with a bearer key (redirects refused, 30 s) to the homelab intake,

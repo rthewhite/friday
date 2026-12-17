@@ -620,6 +620,15 @@ Setup:
 2. Log in as that user and create an API token in that user's settings (or with `POST /api/user/tokens`). It's shown only once.
 3. In Settings > Configuration, set `SEMAPHORE_URL` (the address of the web UI, e.g. `https://semaphore.example.com`; a trailing `/api` is fine) and `SEMAPHORE_API_TOKEN` for `semaphore`, then reload the module once. Changing either later needs no reload: both are read on every call.
 
+Ask things like "what can you run in Semaphore?", "run the nightly backup on the NAS", "did the backup finish?", "how did the last three deploys go?" or "why did task 412 fail?":
+
+- `semaphore_list_templates`: projects and their templates, with each template's app and survey variables.
+- `semaphore_task_status`: one task's status as Semaphore reports it (`waiting`, `running`, `success`, `error`, `stopped`, ...), whether it has finished (`success`, `error`, `stopped` and `rejected` count as finished), when it was created, started and ended, and how long it ran or has been running.
+- `semaphore_list_tasks`: the latest tasks, newest first (5 by default, at most 20), optionally of one template, with who started them.
+- `semaphore_task_output`: a task's log without colour codes: the last 40 lines (up to 200), or only the lines containing some text, such as `fatal` or `PLAY RECAP`. Lines are cut at 500 characters and the answer at 8000, keeping the newest.
+
+A task is named by its number. Without a project, Friday looks in every project the token can see.
+
 Starting a task always takes two steps, so a misheard request never runs a playbook:
 
 - `semaphore_run_task` finds the template (by name or a unique part of it, in any project unless you name one) and checks the options. It starts nothing. It returns a preview and a six-character token that works once, for five minutes, and only for the person who asked. Friday tells you what will run.
