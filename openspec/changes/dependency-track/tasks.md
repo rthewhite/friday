@@ -17,9 +17,9 @@
 
 ## 4. Component, project and portfolio tools
 
-- [ ] 4.1 Define `dtrack_find_component` (`src/components.ts`: `/api/v2/components` with `name_contains` or `purl_prefix`, `version_contains`, `project_state=ACTIVE`, `limit=500`; grouped per project, sorted, 25 projects; invalid purl refused). Verify with `modules/dependency-track/test/components.test.ts`: the "By name" and "By purl and version" scenarios, an invalid purl, and no match giving an empty list
-- [ ] 4.2 Define `dtrack_project_findings` (`src/projects.ts`: resolution by lookup, exact concise name with latest-version choice, substring fallback with one candidate used and several refused; metrics counts; findings filtered by closed state and `minSeverity`, sorted, 50 listed with refs). Verify with `modules/dependency-track/test/projects.test.ts`: the "Host by name", "Ambiguous name" and "Minimum severity" scenarios, an explicit version, no match, and `includeSuppressed`
-- [ ] 4.3 Define `dtrack_portfolio_summary` (`/api/v1/metrics/portfolio/current`, shaped for voice). Verify with `modules/dependency-track/test/portfolio.test.ts`: the "Summary" scenario
+- [x] 4.1 Define `dtrack_find_component` (`src/components.ts`: `/api/v2/components` with `name_contains` or `purl_prefix`, `version_contains`, `project_state=ACTIVE`, `limit=500`; grouped per project, sorted, 25 projects; invalid purl refused). Verify with `modules/dependency-track/test/components.test.ts`: the "By name" and "By purl and version" scenarios, an invalid purl, and no match giving an empty list
+- [x] 4.2 Define `dtrack_project_findings` (`src/projects.ts`: resolution by lookup, exact concise name with latest-version choice, substring fallback with one candidate used and several refused; metrics counts; findings filtered by closed state and `minSeverity`, sorted, 50 listed with refs). Verify with `modules/dependency-track/test/projects.test.ts`: the "Host by name", "Ambiguous name" and "Minimum severity" scenarios, an explicit version, no match, and `includeSuppressed`
+- [x] 4.3 Define `dtrack_portfolio_summary` (`/api/v1/metrics/portfolio/current`, shaped for voice). Verify with `modules/dependency-track/test/portfolio.test.ts`: the "Summary" scenario
 
 ## 5. Triage
 

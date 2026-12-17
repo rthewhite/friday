@@ -1,24 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createTestHost } from "@friday/sdk/test";
-import { createDependencyTrackModule } from "../src/index.js";
-import { API_KEY, BASE, fakeDtrack, type FakeDtrack, type Json } from "./fake-dtrack.js";
-
-export const env = { DTRACK_URL: BASE, DTRACK_API_KEY: API_KEY };
-
-export async function host(fake: FakeDtrack = fakeDtrack()) {
-  const h = await createTestHost(createDependencyTrackModule({ fetch: fake.fetch }), { env });
-  return { h, fake };
-}
+import { fakeDtrack, type FakeDtrack, type Json } from "./fake-dtrack.js";
+import { host, ok, REF } from "./helpers.js";
 
 async function impact(fake: FakeDtrack, id: string): Promise<Json> {
   const { h } = await host(fake);
-  const r = await h.call("dtrack_vulnerability_impact", { id });
-  assert.equal(r.result.error, undefined, String(r.result.error));
-  return r.result as Json;
+  return ok(h, "dtrack_vulnerability_impact", { id });
 }
-
-const REF = /^f[a-km-z2-9]{4}$/;
 
 test("Affected projects: open findings per project, triaged apart, with totals and the vulnerability", async () => {
   const fake = fakeDtrack();

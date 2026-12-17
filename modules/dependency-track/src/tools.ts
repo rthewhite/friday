@@ -1,6 +1,8 @@
 import { Type, type ModuleContext } from "@friday/sdk";
 import { createDtrackClient } from "./client.js";
+import { findComponent } from "./components.js";
 import { vulnerabilityImpact } from "./impact.js";
+import { MIN_SEVERITIES, portfolioSummary, projectFindings, type ProjectFindingsArgs } from "./projects.js";
 import type { DependencyTrackOptions } from "./index.js";
 import { FindingRefs } from "./refs.js";
 
@@ -34,5 +36,50 @@ export function defineDtrackTools(ctx: ModuleContext, opts: DependencyTrackOptio
       required: ["id"],
     },
     handler: ({ id }) => vulnerabilityImpact(client, refs, id),
+  });
+
+  ctx.defineTool<{ query: string; version?: string }>({
+    name: "dtrack_find_component",
+    description:
+      "Find where a component (library or package) is used, e.g. \"where do we run log4j-core?\" or \"which hosts have openssl 3.0?\": " +
+      "the active Dependency-Track projects containing it, with the versions found. " + PROJECTS +
+      " Only covers projects whose SBOM is in Dependency-Track.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        query: { type: Type.STRING, description: "Part of the component's name (e.g. log4j-core), or a purl prefix starting with pkg: (e.g. pkg:maven/org.apache.logging.log4j/log4j-core)" },
+        version: { type: Type.STRING, description: "Optional: only versions containing this text, e.g. 2.14" },
+      },
+      required: ["query"],
+    },
+    handler: ({ query, version }) => findComponent(client, query, version),
+  });
+
+  ctx.defineTool<ProjectFindingsArgs>({
+    name: "dtrack_project_findings",
+    description:
+      "List the open vulnerabilities of one Dependency-Track project (a host, image or application), most severe first, with its " +
+      "counts per severity. Give the project's name; when no project has exactly that name, a single partial match is used and " +
+      "several are offered to choose from. Each finding has a ref for dtrack_set_analysis.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        project: { type: Type.STRING, description: "The project's name, e.g. a host name" },
+        version: { type: Type.STRING, description: "Optional project version; without it the active (latest) version is used" },
+        minSeverity: { type: Type.STRING, enum: [...MIN_SEVERITIES], description: "Optional: only findings of this severity or worse" },
+        includeSuppressed: { type: Type.BOOLEAN, description: "Also list suppressed and closed (not affected, false positive, resolved) findings. Default false." },
+      },
+      required: ["project"],
+    },
+    handler: (args) => projectFindings(client, refs, args),
+  });
+
+  ctx.defineTool({
+    name: "dtrack_portfolio_summary",
+    description:
+      "The whole Dependency-Track portfolio at a glance: projects and vulnerable projects, components, findings per severity, " +
+      "how many are audited and suppressed, and the risk score.",
+    parameters: { type: Type.OBJECT, properties: {} },
+    handler: () => portfolioSummary(client),
   });
 }
