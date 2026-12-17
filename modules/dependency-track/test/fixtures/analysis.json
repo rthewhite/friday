@@ -1,0 +1,10 @@
+{
+  "analysisState": "IN_TRIAGE",
+  "analysisJustification": "NOT_SET",
+  "analysisResponse": "NOT_SET",
+  "analysisDetails": "Looking into it",
+  "analysisComments": [
+    { "timestamp": 1765901000000, "comment": "Analysis: NOT_SET → IN_TRIAGE", "commenter": "svc:ci" }
+  ],
+  "isSuppressed": false
+}

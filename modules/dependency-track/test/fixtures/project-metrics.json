@@ -1,0 +1,18 @@
+{
+  "critical": 2,
+  "high": 1,
+  "medium": 1,
+  "low": 1,
+  "unassigned": 0,
+  "kev": 1,
+  "vulnerabilities": 5,
+  "components": 412,
+  "vulnerableComponents": 2,
+  "suppressed": 0,
+  "findingsTotal": 5,
+  "findingsAudited": 1,
+  "findingsUnaudited": 4,
+  "inheritedRiskScore": 33.0,
+  "firstOccurrence": 1765900800000,
+  "lastOccurrence": 1765987200000
+}
