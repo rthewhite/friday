@@ -34,5 +34,5 @@
 
 ## 7. Integration
 
-- [ ] 7.1 Run `pnpm -r build && pnpm -r typecheck && pnpm -r test` in the worktree. Verify it is green, and that `scripts/smoke.sh` loads the module with the placeholders when Docker is available
+- [x] 7.1 Run `pnpm -r build && pnpm -r typecheck && pnpm -r test` in the worktree. Verify it is green, and that `scripts/smoke.sh` loads the module with the placeholders when Docker is available
 - [ ] 7.2 Against the real Dependency-Track 5 instance (needs the user: URL and a read-only key, with a triage-capable key optional), with a dev server on a free port, ask in portal chat "are we vulnerable to CVE-2021-44228?", "where do we use log4j-core?", "what's open on <project>?" and "give me the portfolio summary". Verify the answers against Dependency-Track's UI. If a triage-capable key is available, preview and confirm one harmless `IN_TRIAGE` decision and check its audit trail in the UI. If the server's responses differ from the fixtures, fix the code, the fixtures and the spec in this change before archiving
