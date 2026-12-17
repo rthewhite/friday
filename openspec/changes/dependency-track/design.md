@@ -58,7 +58,7 @@ With a version: `/project/lookup`. Without one: `/project/concise?name=<exact>&a
 
 `FindingRefs` maps `f` plus 4 characters (alphabet `abcdefghijkmnpqrstuvwxyz23456789`) to `{ projectUuid, componentUuid, vulnUuid, project label, component label, vulnId }`. It is keyed by the three UUIDs so the same finding keeps its ref, has a 2-hour TTL refreshed on every listing, and is LRU-bounded at 2000. That is twice the calendar's bound, because one impact query can list hundreds of findings. Refs keep UUIDs out of the model's hands, and a triage call can only aim at something Friday showed.
 
-`TokenStore` holds `{ userId, findings, decision, before[] }` under a 6-character token for 5 minutes, single use. `take(token, userId)` refuses another user's token with the same message as an unknown one, so a token reveals nothing. This follows the direction `per-user-calendars` takes for `calendar_confirm`. Calls without a user (a device session before an owner is recorded) share the `null` user.
+`TokenStore` holds `{ userId, findings, decision, before[] }` under a 6-character token for 5 minutes, single use. `take(token, userId)` refuses another user's token with the same message as an unknown one, so a token reveals nothing. It doesn't use it up either, so one user can't cancel another's pending confirmation. This follows the direction `per-user-calendars` takes for `calendar_confirm`. Calls without a user (a device session before an owner is recorded) share the `null` user.
 
 ### Optimistic check instead of a conditional write
 
