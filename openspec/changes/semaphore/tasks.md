@@ -15,9 +15,9 @@
 
 ## 3. Projects, templates and naming
 
-- [ ] 3.1 Implement `src/resolve.ts`: `normalize` (NFD, marks removed, lowercase, letters and digits) and `pickOne` (numeric id, then exact normalized name, then unique containment, then failure listing up to 10 `Project / Template` candidates or saying nothing matched). Add the cross-project template lookup and `findTask(id, project?)`, which tries each project and moves on after a 404.
-- [ ] 3.2 Implement `semaphore_list_templates` in `src/tools.ts` (projects with templates sorted by name: `id`, `name`, `app`, `description` when set, `survey` with `name`, `title`, `type`, `required`, `values`, `default`, and no default for secret variables), offered on every channel, not owner-only.
-- [ ] 3.3 Add `test/resolve.test.ts` and `test/templates.test.ts` covering the spec scenarios: two projects, one project asked for, survey shown, partial name across projects, ambiguous name, exact name wins, accents and case ignored, task found in the second project, task not found. Also check that the tools are offered in voice, chat and agent, and that module access `mode: chosen` hides them from others (`createTestHost` `access`). Verify `pnpm --filter @friday/module-semaphore test` and `typecheck` pass.
+- [x] 3.1 Implement `src/resolve.ts`: `normalize` (NFD, marks removed, lowercase, letters and digits) and `pickOne` (numeric id, then exact normalized name, then unique containment, then failure listing up to 10 `Project / Template` candidates or saying nothing matched). Add the cross-project template lookup and `findTask(id, project?)`, which tries each project and moves on after a 404.
+- [x] 3.2 Implement `semaphore_list_templates` in `src/tools.ts` (projects with templates sorted by name: `id`, `name`, `app`, `description` when set, `survey` with `name`, `title`, `type`, `required`, `values`, `default`, and no default for secret variables), offered on every channel, not owner-only.
+- [x] 3.3 Add `test/resolve.test.ts` and `test/templates.test.ts` covering the spec scenarios: two projects, one project asked for, survey shown, partial name across projects, ambiguous name, exact name wins, accents and case ignored, task found in the second project, task not found. Also check that the tools are offered in voice, chat and agent, and that module access `mode: chosen` hides them from others (`createTestHost` `access`). Verify `pnpm --filter @friday/module-semaphore test` and `typecheck` pass.
 
 ## 4. Preview and confirm
 
