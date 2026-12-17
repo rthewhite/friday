@@ -9,9 +9,9 @@
 
 ## 2. Semaphore client and errors
 
-- [ ] 2.1 Implement `src/client.ts`: base URL check and normalisation (http/https only, trailing `/` and `/api` removed, message naming `SEMAPHORE_URL` otherwise), `request(method, path, body?)` with `Authorization: Bearer`, `Accept: application/json`, 15 s timeout and `redirect: "manual"`, and `SemaphoreError` built by `errorFor` for 400 (Semaphore's `error` text, at most 300 characters), 401, 403, 404, 3xx, other statuses, network errors and timeouts.
-- [ ] 2.2 Add `test/fake-semaphore.ts`: an in-memory Semaphore behind an injectable fetch (projects, templates with `app` and `survey_vars`, tasks, output, a canned status per path when needed), which records each request's method, path, headers and body.
-- [ ] 2.3 Add `test/client.test.ts`: URL normalisation (including `/api/`), a refused `ftp:` URL makes no request, the bearer header is sent, every status maps to its message, a 302 gives the redirect message, a timeout gives the 15-second message, and no error message contains the token. Verify `pnpm --filter @friday/module-semaphore test` and `typecheck` pass.
+- [x] 2.1 Implement `src/client.ts`: base URL check and normalisation (http/https only, trailing `/` and `/api` removed, message naming `SEMAPHORE_URL` otherwise), `request(method, path, body?)` with `Authorization: Bearer`, `Accept: application/json`, 15 s timeout and `redirect: "manual"`, and `SemaphoreError` built by `errorFor` for 400 (Semaphore's `error` text, at most 300 characters), 401, 403, 404, 3xx, other statuses, network errors and timeouts.
+- [x] 2.2 Add `test/fake-semaphore.ts`: an in-memory Semaphore behind an injectable fetch (projects, templates with `app` and `survey_vars`, tasks, output, a canned status per path when needed), which records each request's method, path, headers and body.
+- [x] 2.3 Add `test/client.test.ts`: URL normalisation (including `/api/`), a refused `ftp:` URL makes no request, the bearer header is sent, every status maps to its message, a 302 gives the redirect message, a timeout gives the 15-second message, and no error message contains the token. Verify `pnpm --filter @friday/module-semaphore test` and `typecheck` pass.
 
 ## 3. Projects, templates and naming
 
