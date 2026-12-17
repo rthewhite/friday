@@ -11,6 +11,7 @@ COPY packages/portal-ui/package.json packages/portal-ui/
 COPY modules/brain/package.json modules/brain/
 COPY modules/builtin/package.json modules/builtin/
 COPY modules/calendar/package.json modules/calendar/
+COPY modules/dependency-track/package.json modules/dependency-track/
 COPY modules/media/package.json modules/media/
 COPY modules/semaphore/package.json modules/semaphore/
 COPY modules/sonos/package.json modules/sonos/

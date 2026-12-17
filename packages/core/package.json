@@ -17,6 +17,7 @@
     "@friday/module-brain": "workspace:*",
     "@friday/module-builtin": "workspace:*",
     "@friday/module-calendar": "workspace:*",
+    "@friday/module-dependency-track": "workspace:*",
     "@friday/module-media": "workspace:*",
     "@friday/module-semaphore": "workspace:*",
     "@friday/module-sonos": "workspace:*",

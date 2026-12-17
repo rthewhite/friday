@@ -1,0 +1,25 @@
+{
+  "name": "@friday/module-dependency-track",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Friday Dependency-Track module: vulnerability impact, component search and finding triage on a Dependency-Track 5 server.",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts",
+    "test:coverage": "c8 node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@friday/sdk": "workspace:*"
+  }
+}
