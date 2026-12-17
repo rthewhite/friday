@@ -90,11 +90,15 @@ A task SHALL be named by its numeric id. Without `project`, the task SHALL be lo
 - `survey`: an object from survey variable name to value. Every name SHALL be one of the template's survey variables. A required variable without a default SHALL be given. An `int` variable SHALL be an integer. A variable with allowed values SHALL get one of them. A `secret` variable SHALL be refused, with a message saying to start such runs in Semaphore. A template whose required secret variable has no default SHALL be refused the same way.
 - `dryRun`, `diff` (booleans) and `limit` (a non-empty string of hosts or groups), only for Ansible templates. For other templates, setting any of them SHALL fail the tool.
 
-Survey values SHALL be sent to Semaphore as the task's environment, the way Semaphore's own UI sends them. Every task Friday starts SHALL carry the message `Started by Friday for <user name>`, or `Started by Friday` for a call without a user.
+A non-secret survey variable not given SHALL get its default, shown in the preview, as Semaphore's own form fills it in. A value from a list of allowed values SHALL be matched without regard to case and sent as listed. `dryRun` or `diff` set to false counts as not set. Survey values SHALL be sent to Semaphore as the task's environment, the way Semaphore's own UI sends them. Every task Friday starts SHALL carry the message `Started by Friday for <user name>`, or `Started by Friday` for a call without a user.
 
 #### Scenario: Survey value outside the choices
 - **WHEN** `survey: { target: "usb" }` is given and `target` allows only `nas` and `cloud`
 - **THEN** the tool fails saying which values are allowed
+
+#### Scenario: Default filled in
+- **WHEN** `survey: { target: "NAS" }` is given and the survey's `keep` (int) has default `7`
+- **THEN** the preview's survey is `{ target: "nas", keep: 7 }`, and confirming sends exactly that as the environment
 
 #### Scenario: Unknown survey variable
 - **WHEN** `survey: { tagret: "nas" }` is given

@@ -167,7 +167,7 @@ test("a token is used up when Semaphore refuses the task", async () => {
   const h = await make();
   s.override.set("POST /api/project/1/tasks", { status: 403 });
   const { token } = (await h.call("semaphore_run_task", { template: "Deploy core" })).result as { token: string };
-  assert.match(err(await h.call("semaphore_confirm_run", { token })), /isn't allowed to do that in project Homelab/);
+  assert.match(err(await h.call("semaphore_confirm_run", { token })), /The SemaphoreUI user behind the API token isn't allowed to start tasks in project Homelab\./);
   s.override.delete("POST /api/project/1/tasks");
   assert.match(err(await h.call("semaphore_confirm_run", { token })), /unknown or was already used/);
   assert.equal(s.tasks.length, 0);

@@ -22,6 +22,8 @@ export class SemaphoreError extends Error {
 export interface RequestContext {
   /** The project's name, for a 403. */
   project?: string;
+  /** What the request does, for a 403 ("start tasks"); "do that" when not given. */
+  action?: string;
   /** The message for a 404; defaults to a generic not found. */
   notFound?: string;
 }
@@ -85,7 +87,7 @@ export function errorFor(status: number, message: string | undefined, rc: Reques
   if (status === 400) return new SemaphoreError(status, `SemaphoreUI refused the request${message ? `: ${message}` : "."}`);
   if (status === 401) return new SemaphoreError(status, `SemaphoreUI rejected the API token. Update SEMAPHORE_API_TOKEN ${WHERE}.`);
   if (status === 403) {
-    return new SemaphoreError(status, `The SemaphoreUI user behind the API token isn't allowed to do that${rc.project ? ` in project ${rc.project}` : ""}.`);
+    return new SemaphoreError(status, `The SemaphoreUI user behind the API token isn't allowed to ${rc.action ?? "do that"}${rc.project ? ` in project ${rc.project}` : ""}.`);
   }
   if (status === 404) return new SemaphoreError(status, rc.notFound ?? "SemaphoreUI couldn't find that project, template or task.");
   return new SemaphoreError(status, `SemaphoreUI is unavailable (HTTP ${status}). Try again later.`);

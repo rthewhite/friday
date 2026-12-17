@@ -119,7 +119,7 @@ export function defineSemaphoreTools(ctx: ModuleContext, opts: SemaphoreOptions)
       const run = tokens.take(token, userKeyOf(call.user));
       let task: Task | undefined;
       try {
-        task = await client().post<Task>(`/project/${run.projectId}/tasks`, run.body, { project: run.projectName, notFound: `Project ${run.projectName} or template ${run.templateName} wasn't found in SemaphoreUI.` });
+        task = await client().post<Task>(`/project/${run.projectId}/tasks`, run.body, { project: run.projectName, action: "start tasks", notFound: `Project ${run.projectName} or template ${run.templateName} wasn't found in SemaphoreUI.` });
       } catch (e) {
         if (e instanceof SemaphoreError && e.status === undefined) {
           throw new SemaphoreError(undefined, `${e.message} The task may have started anyway: check semaphore_list_tasks before trying again.`);

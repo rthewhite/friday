@@ -30,6 +30,8 @@ modules/semaphore/
   src/index.ts      createSemaphoreModule({ fetch?, now? }), manifest, init → defineSemaphoreTools
   src/client.ts     baseUrl(config) check, request(), SemaphoreError, errorFor(status, body)
   src/resolve.ts    normalize(), pickOne(candidates, value) for projects and templates, findTask()
+  src/templates.ts  appOf(), templateView(), surveyView(): templates as the tools show them
+  src/types.ts      the parts of Semaphore's API objects the module reads
   src/run.ts        checkRunOptions(template, args) → the POST body; survey validation
   src/tokens.ts     RunTokens: the calendar TokenStore pattern, entries keyed to the caller
   src/tasks.ts      taskView(): status, finished, local times, duration
