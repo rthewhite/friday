@@ -41,7 +41,7 @@ export interface DtrackClient {
   get<T>(path: string, query: Query, need: Permission, notFoundMessage?: string): Promise<T>;
   /** GET below /api; a 404 is `undefined`. */
   find<T>(path: string, query: Query, need: Permission): Promise<T | undefined>;
-  /** A paginated v1 GET (pageNumber/pageSize, X-Total-Count), read until the end or `cap` rows. */
+  /** A paginated v1 GET (pageNumber/pageSize, X-Total-Count), read until the end or `cap` rows; pages of min(100, cap). */
   pages<T>(path: string, query: Query, need: Permission, cap: number): Promise<Paged<T>>;
   /** PUT a JSON body below /api. */
   put<T>(path: string, body: unknown, need: Permission): Promise<T>;
@@ -173,16 +173,17 @@ export function createDtrackClient(opts: ClientOptions): DtrackClient {
     },
     async pages<T>(path: string, query: Query, need: Permission, cap: number): Promise<Paged<T>> {
       const rows: T[] = [];
+      const pageSize = Math.max(1, Math.min(PAGE_SIZE, cap));
       let total: number | undefined;
       for (let pageNumber = 1; ; pageNumber++) {
-        const res = await send("GET", path, { ...query, pageNumber, pageSize: PAGE_SIZE }, need);
+        const res = await send("GET", path, { ...query, pageNumber, pageSize }, need);
         if (res.status === 404) throw notFound("Dependency-Track couldn't find that.");
         const header = Number(res.headers.get("x-total-count"));
         if (res.headers.has("x-total-count") && Number.isFinite(header)) total = header;
         const body = await read<unknown>(res, "GET", path);
         if (!Array.isArray(body)) throw unavailable(`unexpected response, HTTP ${res.status}`, res.status);
         rows.push(...(body as T[]));
-        const done = body.length < PAGE_SIZE || (total !== undefined && rows.length >= total);
+        const done = body.length < pageSize || (total !== undefined && rows.length >= total);
         if (done) return { rows: rows.slice(0, cap), ...(total !== undefined ? { total } : {}), incomplete: rows.length > cap };
         if (rows.length >= cap) return { rows: rows.slice(0, cap), ...(total !== undefined ? { total } : {}), incomplete: true };
       }

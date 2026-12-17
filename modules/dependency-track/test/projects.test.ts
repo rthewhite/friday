@@ -43,7 +43,7 @@ test("Ambiguous name: refused, listing the active projects that contain it", asy
   const err = await fails(h, "dtrack_project_findings", { project: "web" });
   assert.match(err, /No project is named exactly "web"\. Which one do you mean: web-01, web-02, webshop 1\.3\.0, webshop 1\.4\.0\?/);
   const q = fake.to("/api/v1/project")[1]!.query;
-  assert.deepEqual([q.get("searchText"), q.get("excludeInactive")], ["web", "true"]);
+  assert.deepEqual([q.get("searchText"), q.get("excludeInactive"), q.get("pageSize")], ["web", "true", "11"]);
 });
 
 test("a single partial match is used", async () => {
@@ -115,4 +115,13 @@ test("more than 50 findings: 50 listed and the rest counted", async () => {
   assert.equal(r.findings.length, 50);
   assert.equal(r.findingsNotListed, 20);
   assert.equal(r.findings[0].vulnId, "CVE-2026-1000");
+});
+
+test("a project without metrics yet is listed without counts", async () => {
+  const fake = fakeDtrack();
+  delete fake.state.projectMetrics["a2000000-0000-4000-8000-000000000001"];
+  const { h } = await host(fake);
+  const r = await ok(h, "dtrack_project_findings", { project: "web-01" });
+  assert.equal(r.counts, undefined);
+  assert.equal(r.findings.length, 4);
 });

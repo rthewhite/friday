@@ -193,3 +193,12 @@ test("put sends JSON with the key", async () => {
   assert.deepEqual(r.body, body);
   assert.equal(r.headers.get("content-type"), "application/json");
 });
+
+test("a cap below 100 asks for pages of that size", async () => {
+  const { fake, client } = setup();
+  manyFindings(fake, 30);
+  const r = await client.pages("/v1/finding", {}, "VIEW_VULNERABILITY", 11);
+  assert.equal(r.rows.length, 11);
+  assert.equal(r.incomplete, true);
+  assert.deepEqual(fake.to("/api/v1/finding").map((q) => [q.query.get("pageNumber"), q.query.get("pageSize")]), [["1", "11"]]);
+});

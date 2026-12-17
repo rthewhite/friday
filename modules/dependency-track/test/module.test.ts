@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createTestHost } from "@friday/sdk/test";
 import { createDependencyTrackModule } from "../src/index.js";
-import { host } from "./helpers.js";
+import { env, host } from "./helpers.js";
+import { API_KEY, fakeDtrack } from "./fake-dtrack.js";
 
 test("the module fails without its configuration and names both keys", async () => {
   await assert.rejects(createTestHost(createDependencyTrackModule()), /module dependency-track: missing required config DTRACK_URL, DTRACK_API_KEY/);
@@ -61,4 +62,16 @@ test("the descriptions say what the model must tell or ask", async () => {
   assert.match(d("dtrack_set_analysis"), /Changes nothing/);
   assert.match(d("dtrack_set_analysis"), /Read the preview to the user and call dtrack_confirm only after they agree/);
   assert.match(d("dtrack_confirm"), /after the user agreed/);
+});
+
+test("Corrected key: a DTRACK_API_KEY saved after a rejected call is used on the next call, without a reload", async () => {
+  const fake = fakeDtrack();
+  const config = { ...env, DTRACK_API_KEY: "wrong-key" };
+  const h = await createTestHost(createDependencyTrackModule({ fetch: fake.fetch }), { env: config });
+  const first = await h.call("dtrack_portfolio_summary");
+  assert.match(String(first.result.error), /rejected the API key \(HTTP 401\)\. Check DTRACK_API_KEY/);
+  config.DTRACK_API_KEY = API_KEY;
+  const second = await h.call("dtrack_portfolio_summary");
+  assert.equal(second.result.error, undefined);
+  assert.deepEqual(fake.to("/api/v1").map((q) => q.headers.get("x-api-key")), ["wrong-key", API_KEY]);
 });

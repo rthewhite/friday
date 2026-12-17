@@ -153,3 +153,16 @@ test("the audit comment without a user is just Friday", async () => {
   await ok(h, "dtrack_confirm", { token });
   assert.equal(fake.to("/api/v1/analysis", "PUT")[0]!.body!.comment, "Set through Friday.");
 });
+
+test("Expired ref: dtrack_set_analysis refuses a ref listed 3 hours ago and makes no request", async () => {
+  let t = Date.parse("2026-12-17T10:00:00Z");
+  const fake = fakeDtrack();
+  const { h } = await host(fake, { user: ADA }, { now: () => new Date(t) });
+  const impact = await ok(h, "dtrack_vulnerability_impact", { id: "CVE-2021-44228" });
+  const ref = impact.affected[0].findings[0].ref;
+  fake.requests.length = 0;
+  t += 3 * 60 * 60_000;
+  const err = await fails(h, "dtrack_set_analysis", { findings: [ref], state: "IN_TRIAGE", details: "Checking" });
+  assert.match(err, /expired.*List the findings again/);
+  assert.equal(fake.requests.length, 0);
+});
