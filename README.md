@@ -620,6 +620,15 @@ Setup:
 2. Log in as that user and create an API token in that user's settings (or with `POST /api/user/tokens`). It's shown only once.
 3. In Settings > Configuration, set `SEMAPHORE_URL` (the address of the web UI, e.g. `https://semaphore.example.com`; a trailing `/api` is fine) and `SEMAPHORE_API_TOKEN` for `semaphore`, then reload the module once. Changing either later needs no reload: both are read on every call.
 
+Starting a task always takes two steps, so a misheard request never runs a playbook:
+
+- `semaphore_run_task` finds the template (by name or a unique part of it, in any project unless you name one) and checks the options. It starts nothing. It returns a preview and a six-character token that works once, for five minutes, and only for the person who asked. Friday tells you what will run.
+- `semaphore_confirm_run` starts exactly what was previewed, after you agree. A token from someone else's preview is refused as unknown.
+
+Options: answers to the template's survey (`survey`, checked against its variables: required ones, numbers for `int`, one of the listed values; a variable you don't give gets its default), and for Ansible templates `dryRun` (check mode), `diff` and `limit`. Secret survey variables are never passed: a template that needs one without a default has to be started in Semaphore itself. Git branch and extra CLI arguments can't be changed. Every task Friday starts has the message "Started by Friday for <name>", because Semaphore itself records the token's user as the one who started it.
+
+The tools are offered to everyone who may use the module. To let only some people start tasks, open `semaphore` in System > Modules and either choose who may use it at all, or keep it for everyone and restrict `semaphore_run_task` and `semaphore_confirm_run` to chosen users (see [Who may use a module](#who-may-use-a-module)). An agent can preview and confirm in one run: give `semaphore_confirm_run` the mode `approve` in the agent's tools, so its starts wait for your approval.
+
 The module is `failed` until both are set; turn it off under System > Modules if you don't want it. The token is sent only as a bearer header to `SEMAPHORE_URL`, redirects are never followed, and it never appears in logs or tool results. Task times are given in `FRIDAY_TIMEZONE`.
 
 ## Voice devices
