@@ -37,6 +37,24 @@ export function defineSemaphoreTools(ctx: ModuleContext, opts: SemaphoreOptions)
     return (await listTemplates(c, project)).find((t) => t.id === templateId)?.name;
   }
 
+  /** The project's newest tasks (Semaphore keeps the last 200 here), in whatever order it sends them. */
+  async function lastTasks(c: SemaphoreClient, p: Project): Promise<Task[]> {
+    return (await c.get<Task[] | null>(`/project/${p.id}/tasks/last`, { project: p.name })) ?? [];
+  }
+
+  /**
+   * One template's newest tasks from its own list, so a template that runs rarely isn't crowded out of the project's
+   * last 200 by one that runs often. A server without that endpoint falls back to filtering the project's list.
+   */
+  async function lastTemplateTasks(c: SemaphoreClient, p: Project, templateId: number): Promise<Task[]> {
+    try {
+      return (await c.get<Task[] | null>(`/project/${p.id}/templates/${templateId}/tasks/last`, { project: p.name })) ?? [];
+    } catch (e) {
+      if (!(e instanceof SemaphoreError && e.status === 404)) throw e;
+      return (await lastTasks(c, p)).filter((t) => t.template_id === templateId);
+    }
+  }
+
   async function oneTask(taskId: unknown, project: string | undefined) {
     const c = client();
     const found = await findTask(c, taskIdOf(taskId), project);
@@ -65,7 +83,7 @@ export function defineSemaphoreTools(ctx: ModuleContext, opts: SemaphoreOptions)
       "Prepare to start a SemaphoreUI task from a template. This starts NOTHING: it checks the template and options and " +
       "returns a preview and a confirmation token. Tell the user what will run (project, template, options) and call " +
       "semaphore_confirm_run with the token only after they agreed. The token works once, for 5 minutes, and only for " +
-      "the same user. Survey variables the template declares go in `survey`; dryRun, diff and limit are for Ansible templates only.",
+      "the same user (and voice device). Survey variables the template declares go in `survey`; dryRun, diff and limit are for Ansible templates only.",
     parametersJsonSchema: {
       type: "object",
       properties: {
@@ -88,7 +106,7 @@ export function defineSemaphoreTools(ctx: ModuleContext, opts: SemaphoreOptions)
       const { body, options } = checkRunOptions(template, args, call.user?.name);
       const { token, expiresInSeconds } = tokens.issue({
         projectId: project.id, projectName: project.name, templateId: template.id, templateName: template.name,
-        body, options, userKey: userKeyOf(call.user),
+        body, options, userKey: userKeyOf(call),
       });
       return {
         preview: {
@@ -116,7 +134,7 @@ export function defineSemaphoreTools(ctx: ModuleContext, opts: SemaphoreOptions)
       required: ["token"],
     },
     handler: async ({ token }, call) => {
-      const run = tokens.take(token, userKeyOf(call.user));
+      const run = tokens.take(token, userKeyOf(call));
       let task: Task | undefined;
       try {
         task = await client().post<Task>(`/project/${run.projectId}/tasks`, run.body, { project: run.projectName, action: "start tasks", notFound: `Project ${run.projectName} or template ${run.templateName} wasn't found in SemaphoreUI.` });
@@ -171,7 +189,7 @@ export function defineSemaphoreTools(ctx: ModuleContext, opts: SemaphoreOptions)
       const at = now().getTime();
       const rows: { view: TaskView; sort: number }[] = [];
       for (const { project: p, templates, only } of scopes) {
-        const tasks = (await c.get<Task[] | null>(`/project/${p.id}/tasks/last`, { project: p.name })) ?? [];
+        const tasks = only === undefined ? await lastTasks(c, p) : await lastTemplateTasks(c, p, only);
         for (const t of tasks) {
           if (only !== undefined && t.template_id !== only) continue;
           const view = taskView(t, p, templates.find((x) => x.id === t.template_id)?.name, zone(), at, true);

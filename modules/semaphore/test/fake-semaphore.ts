@@ -107,8 +107,15 @@ export function fakeSemaphore(state: FakeSemaphoreState = {}) {
       tasks.push(task);
       return json(task, 201);
     }
+    // Semaphore orders these newest first (created desc, id desc) and keeps 200.
+    const newest = (xs: FakeTask[]) => [...xs].sort((a, b) => (b.created ?? "").localeCompare(a.created ?? "") || b.id - a.id).slice(0, 200);
     if (method === "GET" && rest.length === 2 && rest[0] === "tasks" && rest[1] === "last") {
-      return json(tasks.filter((t) => t.project_id === project.id).sort((a, b) => a.id - b.id).slice(-200));
+      return json(newest(tasks.filter((t) => t.project_id === project.id)));
+    }
+    if (method === "GET" && rest.length === 4 && rest[0] === "templates" && rest[2] === "tasks" && rest[3] === "last") {
+      const template = templates.find((t) => t.id === Number(rest[1]) && t.project_id === project.id);
+      if (!template) return notFound();
+      return json(newest(tasks.filter((t) => t.template_id === template.id)));
     }
     if (method === "GET" && rest[0] === "tasks" && rest.length >= 2) {
       const task = tasks.find((t) => t.id === Number(rest[1]) && t.project_id === project.id);

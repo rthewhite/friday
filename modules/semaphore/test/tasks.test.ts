@@ -97,7 +97,27 @@ test("the last runs of a template, newest first, reading only its project", asyn
   const before = s.requests.length;
   const r = (await h.call("semaphore_list_tasks", { template: "nightly backup", limit: 3 })).result as { tasks: { id: number; template: string }[] };
   assert.deepEqual(r.tasks.map((t) => [t.id, t.template]), [[413, "Nightly backup"], [410, "Nightly backup"]]);
-  assert.deepEqual(s.requests.slice(before).filter((q) => q.path.endsWith("/tasks/last")).map((q) => q.path), ["/api/project/1/tasks/last"]);
+  assert.deepEqual(s.requests.slice(before).filter((q) => q.path.endsWith("/tasks/last")).map((q) => q.path), ["/api/project/1/templates/10/tasks/last"]);
+});
+
+test("a rarely run template is not crowded out of the project's last 200 tasks", async () => {
+  const state = household();
+  state.tasks = [
+    { id: 1, project_id: 1, template_id: 10, status: "success", created: "2026-12-01T02:00:00Z" },
+    ...Array.from({ length: 250 }, (_, i) => ({ id: 100 + i, project_id: 1, template_id: 11, status: "success", created: new Date(NOW - (250 - i) * 60_000).toISOString() })),
+  ];
+  const s = fakeSemaphore(state);
+  const h = await createTestHost(createSemaphoreModule({ fetch: s.fetch, now: () => new Date(NOW) }), { env: s.env });
+  const r = (await h.call("semaphore_list_tasks", { template: "Nightly backup" })).result as { tasks: { id: number }[] };
+  assert.deepEqual(r.tasks.map((t) => t.id), [1]);
+  assert.ok(s.requests.some((q) => q.path === "/api/project/1/templates/10/tasks/last"));
+});
+
+test("a server without the per-template list falls back to the project's list", async () => {
+  const { s, h } = await host();
+  s.override.set("GET /api/project/1/templates/10/tasks/last", { status: 404, body: { error: "not found" } });
+  const r = (await h.call("semaphore_list_tasks", { template: "nightly backup" })).result as { tasks: { id: number }[] };
+  assert.deepEqual(r.tasks.map((t) => t.id), [413, 410]);
 });
 
 test("a project narrows the list", async () => {

@@ -118,7 +118,7 @@ A non-secret survey variable not given SHALL get its default, shown in the previ
 
 ### Requirement: Confirming a run
 
-`semaphore_confirm_run` SHALL take the `token` and start exactly the previewed task. The token SHALL be usable only by the same user who previewed it (or, for a preview made without a user, only by a call without a user). An unknown, used or expired token, or one from another user, SHALL fail with a message saying nothing was started and to preview again. A token SHALL be used up by its first confirm, including when Semaphore then refuses the task. On success the result SHALL have the new task's `taskId`, `project`, `template` and `status`.
+`semaphore_confirm_run` SHALL take the `token` and start exactly the previewed task. The token SHALL be usable only by the same user who previewed it (or, for a preview made without a user, only by a call without a user), and, for a preview made in a voice device's session, only from that same device. An unknown, used or expired token, or one from another user, SHALL fail with a message saying nothing was started and to preview again. A token SHALL be used up by its first confirm, including when Semaphore then refuses the task. On success the result SHALL have the new task's `taskId`, `project`, `template` and `status`.
 
 #### Scenario: Confirmed
 - **WHEN** the user agrees and `semaphore_confirm_run` is called with the preview's token
@@ -135,6 +135,10 @@ A non-secret survey variable not given SHALL get its default, shown in the previ
 #### Scenario: Another user's token
 - **WHEN** Sanne confirms a token from Raymond's preview
 - **THEN** the tool fails as for an unknown token, and Raymond's token is still valid for him
+
+#### Scenario: Another device
+- **WHEN** a preview is made on the kitchen speaker and its token is confirmed from the bedroom speaker (both acting for the owner)
+- **THEN** the tool fails as for an unknown token, and the kitchen speaker can still confirm it
 
 ### Requirement: Task status
 
@@ -154,11 +158,15 @@ A non-secret survey variable not given SHALL get its default, shown in the previ
 
 ### Requirement: Recent tasks
 
-`semaphore_list_tasks` SHALL take an optional `project`, an optional `template` and an optional `limit` (default 5, at most 20). It SHALL return the most recent tasks, newest first, each with the same fields as `semaphore_task_status` plus `startedBy` when Semaphore reports a user name. With `template`, only that template's tasks SHALL be returned. Without `project`, tasks from every project the token can see SHALL be merged.
+`semaphore_list_tasks` SHALL take an optional `project`, an optional `template` and an optional `limit` (default 5, at most 20). It SHALL return the most recent tasks, newest first, each with the same fields as `semaphore_task_status` plus `startedBy` when Semaphore reports a user name. With `template`, only that template's tasks SHALL be returned, read from the template's own task list, so a template that runs rarely isn't crowded out by others in the same project. Without `project`, tasks from every project the token can see SHALL be merged.
 
 #### Scenario: Last runs of a template
 - **WHEN** called with `template: "nightly backup"` and `limit: 3`
 - **THEN** the three newest tasks of that template are returned, newest first
+
+#### Scenario: Rare template in a busy project
+- **WHEN** a project's 200 newest tasks are all of `Monitor`, and `Nightly backup` last ran a week ago
+- **THEN** `semaphore_list_tasks` with `template: "nightly backup"` still returns that run
 
 #### Scenario: Limit capped
 - **WHEN** called with `limit: 100`

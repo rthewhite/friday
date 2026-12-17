@@ -56,7 +56,7 @@ The client is built per call from `ctx.config` (two `get`s and a URL parse, no s
 
 ### 4. Preview and confirm
 
-- `semaphore_run_task` resolves the template, runs `checkRunOptions` and stores `{ projectId, projectName, templateId, templateName, body, userKey }` in `RunTokens`. `userKey` is `user:<id>`, or `none` for a call without a user.
+- `semaphore_run_task` resolves the template, runs `checkRunOptions` and stores `{ projectId, projectName, templateId, templateName, body, userKey }` in `RunTokens`. `userKey` is `user:<id>`, or `none` for a call without a user, plus `|device:<id>` when the call comes from a voice device. Every device acts for the owner, so without the device part a preview heard in one room could be confirmed from another.
 - `semaphore_confirm_run` calls `take(token, userKey)`. When the key doesn't match, it fails like an unknown token and **leaves the entry in place**, so another user can't use up or probe someone's token. Otherwise the entry is removed before the POST, so a retry after a failed start needs a new preview. That is deliberate: a timeout after the POST may still have started the task.
 - *Alternative:* start immediately. Rejected by the user: a voice misunderstanding could run a playbook against real machines. *Alternative:* bind the token to the conversation. Not possible, as calendar found: the first voice exchange has no conversation id. Binding it to the user is what matters now that the tools aren't owner-only.
 - Agents: an agent can call both tools in one run. The approval point for agents is approve mode on `semaphore_confirm_run`, documented in the README. Friday doesn't force it.
@@ -75,7 +75,7 @@ The client is built per call from `ctx.config` (two `get`s and a URL parse, no s
 - `finished` = status in `{success, error, stopped, rejected}`. Any other value, an unknown one included, is in progress. The spec has no status enum, so the raw value is always passed on.
 - `created`/`start`/`end` from Semaphore (RFC 3339, UTC) are formatted in the household zone as `YYYY-MM-DDTHH:MM:SS±HH:MM`. Null, empty and Go's zero time (`0001-01-01...`) count as absent. `durationSeconds` = end − start, or now − start while running (`now` injectable for tests).
 - Template names for a task come from the project's templates (one request, also needed for `template` filters).
-- `semaphore_list_tasks` reads `GET /project/{p}/tasks/last` (Semaphore's 200 newest, oldest first), reverses it, filters by `template_id`, and merges across projects by `created` before slicing to `limit`. `GET /tasks` is avoided because it has no limit. `startedBy` comes from `user_name` when the server includes it.
+- `semaphore_list_tasks` reads `GET /project/{p}/tasks/last` (Semaphore's 200 newest) per project, or with `template` that template's own `GET /project/{p}/templates/{t}/tasks/last`, so a rarely run template isn't crowded out of the project's 200 (a 404 falls back to filtering the project's list). Rows are merged and sorted by `created`, then id, both descending, before slicing to `limit`, so the server's order doesn't matter. `GET /tasks` is avoided because it has no limit. `startedBy` comes from `user_name` when the server includes it.
 
 ### 7. Output
 

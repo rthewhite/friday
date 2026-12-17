@@ -153,6 +153,16 @@ test("another user's token is refused like an unknown one, and stays valid for i
   assert.equal((await h.call("semaphore_confirm_run", { token })).result.taskId, 1000);
 });
 
+test("a voice device's preview can be confirmed only from that device", async () => {
+  const { s, make } = setup();
+  const h = await make();
+  const { token } = (await h.call("semaphore_run_task", { template: "Deploy core" }, { user: RAYMOND, device: "kitchen" })).result as { token: string };
+  assert.match(err(await h.call("semaphore_confirm_run", { token }, { user: RAYMOND, device: "bedroom" })), /unknown or was already used/);
+  assert.match(err(await h.call("semaphore_confirm_run", { token }, { user: RAYMOND })), /unknown or was already used/);
+  assert.equal(posts(s).length, 0);
+  assert.equal((await h.call("semaphore_confirm_run", { token }, { user: RAYMOND, device: "kitchen" })).result.taskId, 1000);
+});
+
 test("a call without a user previews and confirms with the plain message", async () => {
   const { s, make } = setup();
   const h = await make();
