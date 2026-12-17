@@ -18,6 +18,7 @@
     "@friday/module-builtin": "workspace:*",
     "@friday/module-calendar": "workspace:*",
     "@friday/module-media": "workspace:*",
+    "@friday/module-semaphore": "workspace:*",
     "@friday/module-sonos": "workspace:*",
     "@friday/module-spotify": "workspace:*",
     "@friday/module-travel": "workspace:*",

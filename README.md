@@ -15,6 +15,7 @@ portal Chat page       ── /api/chat (SSE) ────►├── Gemini te
                                                ├─► modules/spotify   Spotify search and playlists (OAuth)
                                                ├─► modules/calendar  iCloud calendar (CalDAV), Work calendar (intake)
                                                ├─► modules/sonos     Sonos speakers via Home Assistant
+                                               ├─► modules/semaphore SemaphoreUI tasks (start, status, output)
                                                ├─► MCP servers       configured in the portal (HTTP)
                                                └─◄ remote modules    dial in over /ws/modules (e.g. remote/simracing)
 ```
@@ -34,6 +35,7 @@ The repo is a pnpm workspace:
 | `@friday/module-spotify` | `modules/spotify` | `search_spotify` and `list_spotify_playlists` through the Spotify connection (see [Spotify](#spotify)) |
 | `@friday/module-calendar` | `modules/calendar` | The iCloud calendar over CalDAV (list, create, and confirmed edits/deletes with undo) plus a read-only Work calendar from the intake, today's agenda in the prompt, and the `/m/calendar` page (see [Calendar](#calendar-icloud-and-work)) |
 | `@friday/module-sonos` | `modules/sonos` | Spotify playback, multi-room grouping and volume on the Sonos speakers via Home Assistant (see [Sonos](#sonos-via-home-assistant)) |
+| `@friday/module-semaphore` | `modules/semaphore` | Start SemaphoreUI tasks after a confirmed preview, and read their status and output (see [SemaphoreUI](#semaphoreui)) |
 | `@friday/remote-simracing` | `remote/simracing` | Remote module for the gaming PC (mock telemetry for now); not part of the image |
 
 ## Run
@@ -607,6 +609,18 @@ The portal page `/m/calendar` shows what Friday sees and what it did. It is not 
 Routes, under `/api/modules/calendar/`: `GET status` (`icloud` and `work` per source, and each calendar's `source`), `PUT settings` (`{ calendars: { <id>: { use?, inAgenda? } }, defaultId? }`; 400 for unknown ids or a read-only or unused default), `GET agenda`, `GET changes?limit=` (default 50, max 200), `POST changes/:id/undo` (409 with the reason, and the current version when the event changed), `POST refresh`. None of them returns the password or `INTAKE_KEY`.
 
 Times without an offset are household time, and every time Friday gets back is too. Travel time combines on its own: "when do I need to leave for the dentist?" is a list call plus `get_travel_time` to the event's location.
+
+## SemaphoreUI
+
+`modules/semaphore` lets Friday work with a [SemaphoreUI](https://semaphoreui.com) server: list the templates it can run, start one, and check how a task is doing and what it printed. It talks to Semaphore's REST API (`/api`) with an API token, on voice, chat and for agents.
+
+Setup:
+
+1. In Semaphore, create a user for Friday (for example `friday`) and add it only to the projects Friday should see, with the lowest role that does the job: a role that can run tasks for projects Friday may start things in, a read-only role where it should only look. Friday has no allowlist of its own: what this user may do is exactly what Friday may do.
+2. Log in as that user and create an API token in that user's settings (or with `POST /api/user/tokens`). It's shown only once.
+3. In Settings > Configuration, set `SEMAPHORE_URL` (the address of the web UI, e.g. `https://semaphore.example.com`; a trailing `/api` is fine) and `SEMAPHORE_API_TOKEN` for `semaphore`, then reload the module once. Changing either later needs no reload: both are read on every call.
+
+The module is `failed` until both are set; turn it off under System > Modules if you don't want it. The token is sent only as a bearer header to `SEMAPHORE_URL`, redirects are never followed, and it never appears in logs or tool results. Task times are given in `FRIDAY_TIMEZONE`.
 
 ## Voice devices
 

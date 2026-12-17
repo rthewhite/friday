@@ -90,6 +90,12 @@ importers:
         specifier: ^4.5.1
         version: 4.6.4(vue@3.5.43(typescript@7.0.2))
 
+  modules/semaphore:
+    dependencies:
+      '@friday/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+
   modules/sonos:
     dependencies:
       '@friday/sdk':
@@ -122,6 +128,9 @@ importers:
       '@friday/module-media':
         specifier: workspace:*
         version: link:../../modules/media
+      '@friday/module-semaphore':
+        specifier: workspace:*
+        version: link:../../modules/semaphore
       '@friday/module-sonos':
         specifier: workspace:*
         version: link:../../modules/sonos
