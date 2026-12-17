@@ -15,6 +15,7 @@ portal Chat page       ── /api/chat (SSE) ────►├── Gemini te
                                                ├─► modules/spotify   Spotify search and playlists (OAuth)
                                                ├─► modules/calendar  iCloud calendar (CalDAV), Work calendar (intake)
                                                ├─► modules/sonos     Sonos speakers via Home Assistant
+                                               ├─► modules/semaphore SemaphoreUI tasks (start, status, output)
                                                ├─► MCP servers       configured in the portal (HTTP)
                                                └─◄ remote modules    dial in over /ws/modules (e.g. remote/simracing)
 ```
@@ -34,6 +35,7 @@ The repo is a pnpm workspace:
 | `@friday/module-spotify` | `modules/spotify` | `search_spotify` and `list_spotify_playlists` through the Spotify connection (see [Spotify](#spotify)) |
 | `@friday/module-calendar` | `modules/calendar` | The iCloud calendar over CalDAV (list, create, and confirmed edits/deletes with undo) plus a read-only Work calendar from the intake, today's agenda in the prompt, and the `/m/calendar` page (see [Calendar](#calendar-icloud-and-work)) |
 | `@friday/module-sonos` | `modules/sonos` | Spotify playback, multi-room grouping and volume on the Sonos speakers via Home Assistant (see [Sonos](#sonos-via-home-assistant)) |
+| `@friday/module-semaphore` | `modules/semaphore` | Start SemaphoreUI tasks after a confirmed preview, and read their status and output (see [SemaphoreUI](#semaphoreui)) |
 | `@friday/remote-simracing` | `remote/simracing` | Remote module for the gaming PC (mock telemetry for now); not part of the image |
 
 ## Run
@@ -607,6 +609,38 @@ The portal page `/m/calendar` shows what Friday sees and what it did. It is not 
 Routes, under `/api/modules/calendar/`: `GET status` (`icloud` and `work` per source, and each calendar's `source`), `PUT settings` (`{ calendars: { <id>: { use?, inAgenda? } }, defaultId? }`; 400 for unknown ids or a read-only or unused default), `GET agenda`, `GET changes?limit=` (default 50, max 200), `POST changes/:id/undo` (409 with the reason, and the current version when the event changed), `POST refresh`. None of them returns the password or `INTAKE_KEY`.
 
 Times without an offset are household time, and every time Friday gets back is too. Travel time combines on its own: "when do I need to leave for the dentist?" is a list call plus `get_travel_time` to the event's location.
+
+## SemaphoreUI
+
+`modules/semaphore` lets Friday work with a [SemaphoreUI](https://semaphoreui.com) server: list the templates it can run, start one, and check how a task is doing and what it printed. It talks to Semaphore's REST API (`/api`) with an API token, on voice, chat and for agents.
+
+Setup:
+
+1. In Semaphore, create a user for Friday (for example `friday`) and add it only to the projects Friday should see, with the lowest role that does the job: a role that can run tasks for projects Friday may start things in, a read-only role where it should only look. Friday has no allowlist of its own: what this user may do is exactly what Friday may do.
+2. Log in as that user and create an API token in that user's settings (or with `POST /api/user/tokens`). It's shown only once.
+3. In Settings > Configuration, set `SEMAPHORE_URL` (the address of the web UI, e.g. `https://semaphore.example.com`; a trailing `/api` is fine) and `SEMAPHORE_API_TOKEN` for `semaphore`, then reload the module once. Changing either later needs no reload: both are read on every call.
+
+Ask things like "what can you run in Semaphore?", "run the nightly backup on the NAS", "did the backup finish?", "how did the last three deploys go?" or "why did task 412 fail?":
+
+- `semaphore_list_templates`: projects and their templates, with each template's app and survey variables.
+- `semaphore_task_status`: one task's status as Semaphore reports it (`waiting`, `running`, `success`, `error`, `stopped`, ...), whether it has finished (`success`, `error`, `stopped` and `rejected` count as finished), when it was created, started and ended, and how long it ran or has been running.
+- `semaphore_list_tasks`: the latest tasks, newest first (5 by default, at most 20), optionally of one template, with who started them.
+- `semaphore_task_output`: a task's log without colour codes: the last 40 lines (up to 200), or only the lines containing some text, such as `fatal` or `PLAY RECAP`. Lines are cut at 500 characters and the answer at 8000, keeping the newest.
+
+A task is named by its number. Without a project, Friday looks in every project the token can see.
+
+Starting a task always takes two steps, so a misheard request never runs a playbook:
+
+- `semaphore_run_task` finds the template (by name or a unique part of it, in any project unless you name one) and checks the options. It starts nothing. It returns a preview and a six-character token that works once, for five minutes, and only for the person who asked. Friday tells you what will run.
+- `semaphore_confirm_run` starts exactly what was previewed, after you agree. A token from someone else's preview is refused as unknown.
+
+Both work in chat and on the Talk page, but not on a voice speaker: a speaker acts for the household owner whoever is talking, so Friday can't tell who is asking, and module access can't either. Asking a speaker to start a task gets "start it from chat or the Talk page". Listing, status and output do work on a speaker.
+
+Options: answers to the template's survey (`survey`, checked against its variables: required ones, numbers for `int`, one of the listed values; a variable you don't give gets its default), and for Ansible templates `dryRun` (check mode), `diff` and `limit`, as far as the template allows them. Semaphore applies a task's host limit only when the template allows overriding the limit (otherwise it silently runs on every host), and skips dry run or diff when the template hides them, so Friday refuses those instead and `semaphore_list_templates` shows each template's `options`. Secret survey variables are never passed: a template that needs one without a default has to be started in Semaphore itself. Git branch and extra CLI arguments can't be changed. Every task Friday starts has the message "Started by Friday for <name>", because Semaphore itself records the token's user as the one who started it.
+
+The tools are offered to everyone who may use the module. To let only some people start tasks, open `semaphore` in System > Modules and either choose who may use it at all, or keep it for everyone and restrict `semaphore_run_task`, `semaphore_confirm_run` and `semaphore_start_task` to chosen users (see [Who may use a module](#who-may-use-a-module)). Agents don't get the preview and confirm tools; an approval can come days later, long after a five-minute token. They get `semaphore_start_task` instead, which checks the same things and starts at once. Give it the mode `approve` in the agent's tools: the parked action is the preview, and approving it starts the task, with the message "Started by a Friday agent for <name>". With mode `auto` the agent starts tasks without asking.
+
+The module is `failed` until both are set; turn it off under System > Modules if you don't want it. The token is sent only as a bearer header to `SEMAPHORE_URL`, redirects are never followed, and it never appears in logs or tool results. Task times are given in `FRIDAY_TIMEZONE`.
 
 ## Voice devices
 

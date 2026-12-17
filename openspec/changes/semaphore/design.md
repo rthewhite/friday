@@ -30,6 +30,8 @@ modules/semaphore/
   src/index.ts      createSemaphoreModule({ fetch?, now? }), manifest, init → defineSemaphoreTools
   src/client.ts     baseUrl(config) check, request(), SemaphoreError, errorFor(status, body)
   src/resolve.ts    normalize(), pickOne(candidates, value) for projects and templates, findTask()
+  src/templates.ts  appOf(), templateView(), surveyView(): templates as the tools show them
+  src/types.ts      the parts of Semaphore's API objects the module reads
   src/run.ts        checkRunOptions(template, args) → the POST body; survey validation
   src/tokens.ts     RunTokens: the calendar TokenStore pattern, entries keyed to the caller
   src/tasks.ts      taskView(): status, finished, local times, duration
@@ -57,13 +59,17 @@ The client is built per call from `ctx.config` (two `get`s and a URL parse, no s
 - `semaphore_run_task` resolves the template, runs `checkRunOptions` and stores `{ projectId, projectName, templateId, templateName, body, userKey }` in `RunTokens`. `userKey` is `user:<id>`, or `none` for a call without a user.
 - `semaphore_confirm_run` calls `take(token, userKey)`. When the key doesn't match, it fails like an unknown token and **leaves the entry in place**, so another user can't use up or probe someone's token. Otherwise the entry is removed before the POST, so a retry after a failed start needs a new preview. That is deliberate: a timeout after the POST may still have started the task.
 - *Alternative:* start immediately. Rejected by the user: a voice misunderstanding could run a playbook against real machines. *Alternative:* bind the token to the conversation. Not possible, as calendar found: the first voice exchange has no conversation id. Binding it to the user is what matters now that the tools aren't owner-only.
-- Agents: an agent can call both tools in one run. The approval point for agents is approve mode on `semaphore_confirm_run`, documented in the README. Friday doesn't force it.
+- Voice speakers: a device's session always acts for the household owner, whoever is talking, so module access (and the user in the message) can't tell who asked. `semaphore_run_task` and `semaphore_confirm_run` refuse a call with `call.device` set; the Talk page (voice, no device, a logged-in user) and chat can start tasks. Reading stays available by speaker. *Alternative:* allow it and document it, as calendar does. Rejected by the user after the code review.
+- Agents: approve mode parks an exact call and runs it after approval, possibly days later, so a 5-minute token can't survive it. Agents therefore don't get preview + confirm (`channels: ["voice", "chat"]`) but `semaphore_start_task` (`channels: ["agent"]`): the same `prepare` (template lookup and `checkRunOptions`) and the same `start` (POST, timeout wording), no token. The parked call is the preview; approving it confirms. Its description asks for mode `approve`; Friday can't force it, so with `auto` an agent starts directly, which the README says. The message says `Started by a Friday agent for <creator>`. *Alternatives:* no starting by agents (what dependency-track does), or 7-day tokens for agent previews. The user chose the direct start.
 
 ### 5. Run options and survey values
 
-- `checkRunOptions` builds `{ template_id, message, environment?, dry_run?, diff?, limit? }`.
+- `checkRunOptions` builds `{ template_id, message, environment?, params? }`, with the Ansible options in `params` as `{ dry_run?, diff?, limit?: [pattern] }`, the way Semaphore's own form sends them since 2.10. The live check against 2.20.26 showed that the top-level `dry_run`/`diff`/`limit` in `api-docs.yml`'s POST body are accepted but not applied (the stored task has no `params`), so a "dry run" would have run for real.
+- Which of those Semaphore applies depends on the template's `task_params` (Semaphore source, `LocalExecutor.getPlaybookArgs` in 2.20.26): `--check` and `--diff` unless `hide_dry_run`/`hide_diff`; `--limit` from the task only with `allow_override_limit`, otherwise the template's own limit, with the task's stored and silently ignored (seen live: a limited `Ping` ran on every host). `runOptionsOf(template)` mirrors those rules; `checkRunOptions` refuses an option the template would drop, and `semaphore_list_templates` shows the allowed ones as `options`. A silently ignored limit is the dangerous case: "only the NAS" would run everywhere.
 - Ansible means `app` is `ansible` or empty (templates from older Semaphore versions have no `app`). `dryRun`, `diff` and `limit` are refused for any other `app`.
 - Survey values are checked against `survey_vars` (unknown name, missing required without `default_value`, `int` must be an integer, `values` must contain it, `secret` refused). Values are sent as strings, except `int`, which is sent as a number. They go into `environment` as a JSON string (`JSON.stringify({ name: value })`), which is what Semaphore's own task form sends. `api-docs.yml` only types `environment` as a string, so this is checked by hand against the homelab server (task 6.2) before merge.
+- A non-secret variable the user didn't give gets its `default_value` in the request (shown in the preview), as Semaphore's form pre-fills it. Secret variables are never sent: one with a default is left to Semaphore, and a required one without a default refuses the template.
+- `semaphore_run_task` declares its parameters as JSON Schema (`parametersJsonSchema`, as MCP tools do). Gemini refuses a `Type.OBJECT` parameter without declared properties, and `survey` is an open map. Its values are strings, and `int` values are parsed.
 - `message` is `Started by Friday for <call.user.name>` (or `Started by Friday`). Semaphore records the token's user as the starter, so the message is the only place the actual person shows up in Semaphore.
 
 ### 6. Task view
@@ -71,7 +77,7 @@ The client is built per call from `ctx.config` (two `get`s and a URL parse, no s
 - `finished` = status in `{success, error, stopped, rejected}`. Any other value, an unknown one included, is in progress. The spec has no status enum, so the raw value is always passed on.
 - `created`/`start`/`end` from Semaphore (RFC 3339, UTC) are formatted in the household zone as `YYYY-MM-DDTHH:MM:SS±HH:MM`. Null, empty and Go's zero time (`0001-01-01...`) count as absent. `durationSeconds` = end − start, or now − start while running (`now` injectable for tests).
 - Template names for a task come from the project's templates (one request, also needed for `template` filters).
-- `semaphore_list_tasks` reads `GET /project/{p}/tasks/last` (Semaphore's 200 newest, oldest first), reverses it, filters by `template_id`, and merges across projects by `created` before slicing to `limit`. `GET /tasks` is avoided because it has no limit. `startedBy` comes from `user_name` when the server includes it.
+- `semaphore_list_tasks` reads `GET /project/{p}/tasks/last` (Semaphore's 200 newest) per project, or with `template` that template's own `GET /project/{p}/templates/{t}/tasks/last`, so a rarely run template isn't crowded out of the project's 200 (a 404 falls back to filtering the project's list). Rows are merged and sorted by `created`, then id, both descending, before slicing to `limit`, so the server's order doesn't matter. `GET /tasks` is avoided because it has no limit. `startedBy` comes from `user_name` when the server includes it.
 
 ### 7. Output
 

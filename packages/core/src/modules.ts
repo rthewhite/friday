@@ -11,5 +11,6 @@ import travel from "@friday/module-travel";
 import spotify from "@friday/module-spotify";
 import calendar from "@friday/module-calendar";
 import sonos from "@friday/module-sonos";
+import semaphore from "@friday/module-semaphore";
 
-export const modules: FridayModule[] = [builtin, media, brain, travel, spotify, calendar, sonos];
+export const modules: FridayModule[] = [builtin, media, brain, travel, spotify, calendar, sonos, semaphore];

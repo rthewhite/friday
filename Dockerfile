@@ -12,6 +12,7 @@ COPY modules/brain/package.json modules/brain/
 COPY modules/builtin/package.json modules/builtin/
 COPY modules/calendar/package.json modules/calendar/
 COPY modules/media/package.json modules/media/
+COPY modules/semaphore/package.json modules/semaphore/
 COPY modules/sonos/package.json modules/sonos/
 COPY modules/spotify/package.json modules/spotify/
 COPY modules/travel/package.json modules/travel/

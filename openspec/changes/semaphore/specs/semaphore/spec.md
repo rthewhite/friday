@@ -8,7 +8,7 @@ Lets Friday work with the household's SemaphoreUI server as the `semaphore` modu
 
 ### Requirement: SemaphoreUI module and configuration
 
-An in-process module with id `semaphore` and label `SemaphoreUI` SHALL register the tools `semaphore_list_templates`, `semaphore_run_task`, `semaphore_confirm_run`, `semaphore_list_tasks`, `semaphore_task_status` and `semaphore_task_output`, offered on every channel (voice, chat and agent). None of them SHALL be owner-only. Who may use them SHALL be decided by module access, like any other module's tools.
+An in-process module with id `semaphore` and label `SemaphoreUI` SHALL register seven tools. `semaphore_list_templates`, `semaphore_list_tasks`, `semaphore_task_status` and `semaphore_task_output` SHALL be offered on every channel (voice, chat and agent). `semaphore_run_task` and `semaphore_confirm_run` SHALL be offered on voice and chat only, and `semaphore_start_task` on agent only. None of them SHALL be owner-only. Who may use them SHALL be decided by module access, like any other module's tools.
 
 The manifest SHALL declare two required keys: `SEMAPHORE_URL` (plain: the base URL of the Semaphore web UI, http or https) and `SEMAPHORE_API_TOKEN` (secret: a Semaphore API token). Both SHALL be read on every call, so a value saved in Settings > Configuration takes effect without reloading the module. A trailing `/` or `/api` on `SEMAPHORE_URL` SHALL be ignored. A value that is not an absolute http(s) URL SHALL fail the tool with a message naming `SEMAPHORE_URL`, without any request being made.
 
@@ -16,7 +16,7 @@ What Friday can see and start SHALL be exactly what the Semaphore user behind th
 
 #### Scenario: Loaded with both keys
 - **WHEN** Friday starts with `SEMAPHORE_URL` and `SEMAPHORE_API_TOKEN` set
-- **THEN** the `semaphore` module is `loaded` and its six tools are offered in voice, chat and agent
+- **THEN** the `semaphore` module is `loaded`, the four reading tools are offered in voice, chat and agent, preview and confirm in voice and chat, and `semaphore_start_task` in agent
 
 #### Scenario: Not configured
 - **WHEN** `SEMAPHORE_API_TOKEN` is unset
@@ -36,7 +36,7 @@ What Friday can see and start SHALL be exactly what the Semaphore user behind th
 
 ### Requirement: Listing projects and templates
 
-`semaphore_list_templates` SHALL take an optional `project` and return, for each project the token can see (or only the named one), its `id`, `name` and `templates`. Each template SHALL have `id`, `name`, `app` (e.g. `ansible`, `terraform`, `bash`), `description` when not empty, and `survey` when the template has survey variables: each with `name`, `title` when set, `type`, `required`, `values` (the allowed choices) when it has them and `default` when set. A secret survey variable SHALL be listed with `type: secret` and no default. Templates SHALL be sorted by name.
+`semaphore_list_templates` SHALL take an optional `project` and return, for each project the token can see (or only the named one), its `id`, `name` and `templates`. Each template SHALL have `id`, `name`, `app` (e.g. `ansible`, `terraform`, `bash`), `description` when not empty, `options` when it is an Ansible template that allows any run option (the subset of `dryRun`, `diff` and `limit` the template lets a task set), and `survey` when the template has survey variables: each with `name`, `title` when set, `type`, `required`, `values` (the allowed choices) when it has them and `default` when set. A secret survey variable SHALL be listed with `type: secret` and no default. Templates SHALL be sorted by name.
 
 #### Scenario: Two projects
 - **WHEN** the token sees projects `Homelab` and `Media`, each with templates
@@ -45,6 +45,10 @@ What Friday can see and start SHALL be exactly what the Semaphore user behind th
 #### Scenario: One project asked for
 - **WHEN** called with `project: "homelab"`
 - **THEN** only the `Homelab` project and its templates are returned
+
+#### Scenario: Run options shown
+- **WHEN** Ansible template `Ping` doesn't hide dry run or diff and doesn't allow overriding the limit
+- **THEN** its `options` are `["dryRun", "diff"]`
 
 #### Scenario: Survey shown
 - **WHEN** template `Backup` has a required survey variable `target` with values `nas` and `cloud`
@@ -74,7 +78,11 @@ A task SHALL be named by its numeric id. Without `project`, the task SHALL be lo
 
 ### Requirement: Previewing a task
 
-`semaphore_run_task` SHALL take `template` (required), an optional `project`, and the run options of the next requirement. It SHALL resolve and validate everything, and SHALL NOT start a task. It SHALL return a `preview` (project and template names, the template's `app` and `description`, and the options as they will be sent), a `token` and `expiresInSeconds`. The token SHALL be 6 characters, SHALL work once and SHALL expire after 5 minutes. It SHALL hold the exact request that confirming will send. The tool's description and result SHALL tell the model to say what will run and to call `semaphore_confirm_run` only after the user agreed.
+`semaphore_run_task` SHALL take `template` (required), an optional `project`, and the run options of the next requirement. It SHALL resolve and validate everything, and SHALL NOT start a task. In a voice device's session, `semaphore_run_task` and `semaphore_confirm_run` SHALL fail with a message saying tasks can't be started from a voice speaker, because a speaker acts for the household owner whoever is talking, and to use chat or the Talk page. The Talk page, which has no device, SHALL be allowed. It SHALL return a `preview` (project and template names, the template's `app` and `description`, and the options as they will be sent), a `token` and `expiresInSeconds`. The token SHALL be 6 characters, SHALL work once and SHALL expire after 5 minutes. It SHALL hold the exact request that confirming will send. The tool's description and result SHALL tell the model to say what will run and to call `semaphore_confirm_run` only after the user agreed.
+
+#### Scenario: From a voice speaker
+- **WHEN** someone at the kitchen speaker asks to run `Deploy core`, and the call comes from that device's session
+- **THEN** `semaphore_run_task` fails saying tasks can't be started from a voice speaker and to use chat or the Talk page, and a `semaphore_confirm_run` call from that session fails the same way
 
 #### Scenario: Preview starts nothing
 - **WHEN** `semaphore_run_task` is called for `Nightly backup`
@@ -88,13 +96,17 @@ A task SHALL be named by its numeric id. Without `project`, the task SHALL be lo
 
 `semaphore_run_task` SHALL accept:
 - `survey`: an object from survey variable name to value. Every name SHALL be one of the template's survey variables. A required variable without a default SHALL be given. An `int` variable SHALL be an integer. A variable with allowed values SHALL get one of them. A `secret` variable SHALL be refused, with a message saying to start such runs in Semaphore. A template whose required secret variable has no default SHALL be refused the same way.
-- `dryRun`, `diff` (booleans) and `limit` (a non-empty string of hosts or groups), only for Ansible templates. For other templates, setting any of them SHALL fail the tool.
+- `dryRun`, `diff` (booleans) and `limit` (a non-empty string of hosts or groups), only for Ansible templates. For other templates, setting any of them SHALL fail the tool. Semaphore applies them per the template's own settings and silently drops the rest, so Friday SHALL refuse them the same way: `dryRun` when the template hides dry run, `diff` when it hides diff, and `limit` unless the template allows overriding the limit. The message for a refused limit SHALL say Semaphore would otherwise run on every host.
 
-Survey values SHALL be sent to Semaphore as the task's environment, the way Semaphore's own UI sends them. Every task Friday starts SHALL carry the message `Started by Friday for <user name>`, or `Started by Friday` for a call without a user.
+A non-secret survey variable not given SHALL get its default, shown in the preview, as Semaphore's own form fills it in. A value from a list of allowed values SHALL be matched without regard to case and sent as listed. `dryRun` or `diff` set to false counts as not set. Survey values SHALL be sent to Semaphore as the task's environment, the way Semaphore's own UI sends them. Every task Friday starts SHALL carry the message `Started by Friday for <user name>`, or `Started by Friday` for a call without a user. A task an agent starts SHALL say `Started by a Friday agent for <user name>`.
 
 #### Scenario: Survey value outside the choices
 - **WHEN** `survey: { target: "usb" }` is given and `target` allows only `nas` and `cloud`
 - **THEN** the tool fails saying which values are allowed
+
+#### Scenario: Default filled in
+- **WHEN** `survey: { target: "NAS" }` is given and the survey's `keep` (int) has default `7`
+- **THEN** the preview's survey is `{ target: "nas", keep: 7 }`, and confirming sends exactly that as the environment
 
 #### Scenario: Unknown survey variable
 - **WHEN** `survey: { tagret: "nas" }` is given
@@ -105,8 +117,16 @@ Survey values SHALL be sent to Semaphore as the task's environment, the way Sema
 - **THEN** `semaphore_run_task` fails saying to start this template in Semaphore itself
 
 #### Scenario: Dry run on Ansible
-- **WHEN** `dryRun: true` and `limit: "nas"` are given for an Ansible template
+- **WHEN** `dryRun: true` and `limit: "nas"` are given for an Ansible template that allows overriding the limit
 - **THEN** the preview shows both, and confirming starts the task with check mode and the limit
+
+#### Scenario: Limit the template doesn't allow
+- **WHEN** `limit: "nas"` is given for an Ansible template that doesn't allow overriding the limit
+- **THEN** the tool fails saying the template doesn't allow overriding the host limit, so Semaphore would run it on every host, and nothing is previewed or started
+
+#### Scenario: Dry run hidden on the template
+- **WHEN** `dryRun: true` is given for a template that hides dry run
+- **THEN** the tool fails saying the template doesn't offer a dry run
 
 #### Scenario: Ansible options on a Bash template
 - **WHEN** `dryRun: true` is given for a template whose app is `bash`
@@ -114,7 +134,7 @@ Survey values SHALL be sent to Semaphore as the task's environment, the way Sema
 
 ### Requirement: Confirming a run
 
-`semaphore_confirm_run` SHALL take the `token` and start exactly the previewed task. The token SHALL be usable only by the same user who previewed it (or, for a preview made without a user, only by a call without a user). An unknown, used or expired token, or one from another user, SHALL fail with a message saying nothing was started and to preview again. A token SHALL be used up by its first confirm, including when Semaphore then refuses the task. On success the result SHALL have the new task's `taskId`, `project`, `template` and `status`.
+`semaphore_confirm_run` SHALL take the `token` and start exactly the previewed task. The token SHALL be usable only by the same user who previewed it (or, for a preview made without a user, only by a call without a user),. An unknown, used or expired token, or one from another user, SHALL fail with a message saying nothing was started and to preview again. A token SHALL be used up by its first confirm, including when Semaphore then refuses the task. On success the result SHALL have the new task's `taskId`, `project`, `template` and `status`.
 
 #### Scenario: Confirmed
 - **WHEN** the user agrees and `semaphore_confirm_run` is called with the preview's token
@@ -131,6 +151,22 @@ Survey values SHALL be sent to Semaphore as the task's environment, the way Sema
 #### Scenario: Another user's token
 - **WHEN** Sanne confirms a token from Raymond's preview
 - **THEN** the tool fails as for an unknown token, and Raymond's token is still valid for him
+
+### Requirement: Starting a task from an agent
+
+`semaphore_start_task` SHALL take the same parameters as `semaphore_run_task`, check them the same way, and start the task at once, without a token. It is meant for agent approve mode, where the parked call is the preview and approving it is the confirmation. Its description SHALL say to give it the mode `approve`. On success the result SHALL have `taskId`, `project`, `template`, `status` and the `options` sent. Invalid options SHALL fail before anything is started.
+
+#### Scenario: Approved agent start
+- **WHEN** an agent with `semaphore_start_task` in mode `approve` asks to run `Nightly backup` with `survey: { target: "nas" }`, and the creator approves the parked action a day later
+- **THEN** the task starts once with that survey and the message `Started by a Friday agent for <creator>`
+
+#### Scenario: Invalid options from an agent
+- **WHEN** an agent calls `semaphore_start_task` for `Nightly backup` without the required `target`
+- **THEN** the tool fails naming `target`, and nothing is started
+
+#### Scenario: Preview and confirm not offered to agents
+- **WHEN** an agent's tools are resolved
+- **THEN** `semaphore_run_task` and `semaphore_confirm_run` are not among them
 
 ### Requirement: Task status
 
@@ -150,11 +186,15 @@ Survey values SHALL be sent to Semaphore as the task's environment, the way Sema
 
 ### Requirement: Recent tasks
 
-`semaphore_list_tasks` SHALL take an optional `project`, an optional `template` and an optional `limit` (default 5, at most 20). It SHALL return the most recent tasks, newest first, each with the same fields as `semaphore_task_status` plus `startedBy` when Semaphore reports a user name. With `template`, only that template's tasks SHALL be returned. Without `project`, tasks from every project the token can see SHALL be merged.
+`semaphore_list_tasks` SHALL take an optional `project`, an optional `template` and an optional `limit` (default 5, at most 20). It SHALL return the most recent tasks, newest first, each with the same fields as `semaphore_task_status` plus `startedBy` when Semaphore reports a user name. With `template`, only that template's tasks SHALL be returned, read from the template's own task list, so a template that runs rarely isn't crowded out by others in the same project. Without `project`, tasks from every project the token can see SHALL be merged.
 
 #### Scenario: Last runs of a template
 - **WHEN** called with `template: "nightly backup"` and `limit: 3`
 - **THEN** the three newest tasks of that template are returned, newest first
+
+#### Scenario: Rare template in a busy project
+- **WHEN** a project's 200 newest tasks are all of `Monitor`, and `Nightly backup` last ran a week ago
+- **THEN** `semaphore_list_tasks` with `template: "nightly backup"` still returns that run
 
 #### Scenario: Limit capped
 - **WHEN** called with `limit: 100`
