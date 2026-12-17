@@ -1,0 +1,293 @@
+[
+  {
+    "component": {
+      "uuid": "a3000000-0000-4000-8000-000000000001",
+      "name": "log4j-core",
+      "group": "org.apache.logging.log4j",
+      "version": "2.14.1",
+      "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1?type=jar",
+      "project": "a2000000-0000-4000-8000-000000000001",
+      "hasOccurrences": false,
+      "projectName": "web-01"
+    },
+    "vulnerability": {
+      "uuid": "a1000000-0000-4000-8000-000000000001",
+      "source": "NVD",
+      "vulnId": "CVE-2021-44228",
+      "title": "Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+      "severity": "CRITICAL",
+      "severityRank": 0,
+      "cvssV3BaseScore": 10,
+      "epssScore": 0.94358,
+      "epssPercentile": 0.99956,
+      "isKev": true,
+      "cwes": [],
+      "aliases": [
+        {
+          "cveId": "CVE-2021-44228",
+          "ghsaId": "GHSA-jfh8-c2jp-5v3q"
+        }
+      ],
+      "published": 1639163100000
+    },
+    "attribution": {
+      "analyzerIdentity": "INTERNAL_ANALYZER",
+      "attributedOn": 1765900900000
+    },
+    "analysis": {
+      "isSuppressed": false
+    },
+    "matrix": "a2000000-0000-4000-8000-000000000001:a3000000-0000-4000-8000-000000000001:a1000000-0000-4000-8000-000000000001"
+  },
+  {
+    "component": {
+      "uuid": "a3000000-0000-4000-8000-000000000002",
+      "name": "log4j-core",
+      "group": "org.apache.logging.log4j",
+      "version": "2.14.1",
+      "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1?type=jar",
+      "project": "a2000000-0000-4000-8000-000000000002",
+      "hasOccurrences": false,
+      "projectName": "batch-02",
+      "projectVersion": "2026.12"
+    },
+    "vulnerability": {
+      "uuid": "a1000000-0000-4000-8000-000000000001",
+      "source": "NVD",
+      "vulnId": "CVE-2021-44228",
+      "title": "Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+      "severity": "CRITICAL",
+      "severityRank": 0,
+      "cvssV3BaseScore": 10,
+      "epssScore": 0.94358,
+      "epssPercentile": 0.99956,
+      "isKev": true,
+      "cwes": [],
+      "aliases": [
+        {
+          "cveId": "CVE-2021-44228",
+          "ghsaId": "GHSA-jfh8-c2jp-5v3q"
+        }
+      ],
+      "published": 1639163100000
+    },
+    "attribution": {
+      "analyzerIdentity": "INTERNAL_ANALYZER",
+      "attributedOn": 1765900900000
+    },
+    "analysis": {
+      "state": "IN_TRIAGE",
+      "isSuppressed": false
+    },
+    "matrix": "a2000000-0000-4000-8000-000000000002:a3000000-0000-4000-8000-000000000002:a1000000-0000-4000-8000-000000000001"
+  },
+  {
+    "component": {
+      "uuid": "a3000000-0000-4000-8000-000000000003",
+      "name": "log4j-core",
+      "group": "org.apache.logging.log4j",
+      "version": "2.12.1",
+      "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.12.1?type=jar",
+      "project": "a2000000-0000-4000-8000-000000000003",
+      "hasOccurrences": false,
+      "projectName": "legacy-03",
+      "projectVersion": "1.0"
+    },
+    "vulnerability": {
+      "uuid": "a1000000-0000-4000-8000-000000000001",
+      "source": "NVD",
+      "vulnId": "CVE-2021-44228",
+      "title": "Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+      "severity": "CRITICAL",
+      "severityRank": 0,
+      "cvssV3BaseScore": 10,
+      "epssScore": 0.94358,
+      "epssPercentile": 0.99956,
+      "isKev": true,
+      "cwes": [],
+      "aliases": [
+        {
+          "cveId": "CVE-2021-44228",
+          "ghsaId": "GHSA-jfh8-c2jp-5v3q"
+        }
+      ],
+      "published": 1639163100000
+    },
+    "attribution": {
+      "analyzerIdentity": "INTERNAL_ANALYZER",
+      "attributedOn": 1765900900000
+    },
+    "analysis": {
+      "state": "NOT_AFFECTED",
+      "isSuppressed": true,
+      "detail": "JndiLookup class removed from the jar"
+    },
+    "matrix": "a2000000-0000-4000-8000-000000000003:a3000000-0000-4000-8000-000000000003:a1000000-0000-4000-8000-000000000001"
+  },
+  {
+    "component": {
+      "uuid": "a3000000-0000-4000-8000-000000000004",
+      "name": "spring-beans",
+      "group": "org.springframework",
+      "version": "5.3.17",
+      "purl": "pkg:maven/org.springframework/spring-beans@5.3.17?type=jar",
+      "project": "a2000000-0000-4000-8000-000000000004",
+      "hasOccurrences": false,
+      "projectName": "web-02"
+    },
+    "vulnerability": {
+      "uuid": "a1000000-0000-4000-8000-000000000005",
+      "source": "GITHUB",
+      "vulnId": "GHSA-36p3-wjmg-h94x",
+      "title": "Remote Code Execution in Spring Framework",
+      "severity": "CRITICAL",
+      "severityRank": 0,
+      "cvssV3BaseScore": 9.8,
+      "isKev": true,
+      "cwes": [],
+      "aliases": [
+        {
+          "cveId": "CVE-2022-22965",
+          "ghsaId": "GHSA-36p3-wjmg-h94x"
+        }
+      ],
+      "published": 1648832400000
+    },
+    "attribution": {
+      "analyzerIdentity": "GITHUB_ANALYZER",
+      "attributedOn": 1765900900000
+    },
+    "analysis": {
+      "state": "EXPLOITABLE",
+      "isSuppressed": false
+    },
+    "matrix": "a2000000-0000-4000-8000-000000000004:a3000000-0000-4000-8000-000000000004:a1000000-0000-4000-8000-000000000005"
+  },
+  {
+    "component": {
+      "uuid": "a3000000-0000-4000-8000-000000000001",
+      "name": "log4j-core",
+      "group": "org.apache.logging.log4j",
+      "version": "2.14.1",
+      "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1?type=jar",
+      "project": "a2000000-0000-4000-8000-000000000001",
+      "hasOccurrences": false,
+      "projectName": "web-01"
+    },
+    "vulnerability": {
+      "uuid": "a1000000-0000-4000-8000-000000000006",
+      "source": "NVD",
+      "vulnId": "CVE-2021-45046",
+      "title": "Log4j2 Thread Context lookup pattern vulnerable to RCE",
+      "severity": "CRITICAL",
+      "severityRank": 0,
+      "cvssV3BaseScore": 9,
+      "isKev": false,
+      "cwes": [],
+      "published": 1639594800000
+    },
+    "attribution": {
+      "analyzerIdentity": "INTERNAL_ANALYZER",
+      "attributedOn": 1765900900000
+    },
+    "analysis": {
+      "isSuppressed": false
+    },
+    "matrix": "a2000000-0000-4000-8000-000000000001:a3000000-0000-4000-8000-000000000001:a1000000-0000-4000-8000-000000000006"
+  },
+  {
+    "component": {
+      "uuid": "a3000000-0000-4000-8000-000000000005",
+      "name": "openssl",
+      "version": "3.0.2-0ubuntu1.10",
+      "purl": "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.10?arch=amd64&distro=ubuntu-22.04",
+      "project": "a2000000-0000-4000-8000-000000000001",
+      "hasOccurrences": false,
+      "projectName": "web-01"
+    },
+    "vulnerability": {
+      "uuid": "a1000000-0000-4000-8000-000000000007",
+      "source": "NVD",
+      "vulnId": "CVE-2022-0778",
+      "title": "Infinite loop in BN_mod_sqrt() reachable when parsing certificates",
+      "severity": "HIGH",
+      "severityRank": 1,
+      "cvssV3BaseScore": 7.5,
+      "isKev": false,
+      "cwes": [],
+      "published": 1647358500000
+    },
+    "attribution": {
+      "analyzerIdentity": "INTERNAL_ANALYZER",
+      "attributedOn": 1765900900000
+    },
+    "analysis": {
+      "isSuppressed": false
+    },
+    "matrix": "a2000000-0000-4000-8000-000000000001:a3000000-0000-4000-8000-000000000005:a1000000-0000-4000-8000-000000000007"
+  },
+  {
+    "component": {
+      "uuid": "a3000000-0000-4000-8000-000000000001",
+      "name": "log4j-core",
+      "group": "org.apache.logging.log4j",
+      "version": "2.14.1",
+      "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1?type=jar",
+      "project": "a2000000-0000-4000-8000-000000000001",
+      "hasOccurrences": false,
+      "projectName": "web-01"
+    },
+    "vulnerability": {
+      "uuid": "a1000000-0000-4000-8000-000000000008",
+      "source": "NVD",
+      "vulnId": "CVE-2021-44832",
+      "title": "Log4j2 JDBC Appender remote code execution with attacker-controlled configuration",
+      "severity": "MEDIUM",
+      "severityRank": 2,
+      "cvssV3BaseScore": 6.6,
+      "isKev": false,
+      "cwes": [],
+      "published": 1640894700000
+    },
+    "attribution": {
+      "analyzerIdentity": "INTERNAL_ANALYZER",
+      "attributedOn": 1765900900000
+    },
+    "analysis": {
+      "state": "FALSE_POSITIVE",
+      "isSuppressed": false
+    },
+    "matrix": "a2000000-0000-4000-8000-000000000001:a3000000-0000-4000-8000-000000000001:a1000000-0000-4000-8000-000000000008"
+  },
+  {
+    "component": {
+      "uuid": "a3000000-0000-4000-8000-000000000005",
+      "name": "openssl",
+      "version": "3.0.2-0ubuntu1.10",
+      "purl": "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.10?arch=amd64&distro=ubuntu-22.04",
+      "project": "a2000000-0000-4000-8000-000000000001",
+      "hasOccurrences": false,
+      "projectName": "web-01"
+    },
+    "vulnerability": {
+      "uuid": "a1000000-0000-4000-8000-000000000009",
+      "source": "NVD",
+      "vulnId": "CVE-2023-0464",
+      "title": "Excessive resource usage verifying X.509 policy constraints",
+      "severity": "LOW",
+      "severityRank": 3,
+      "cvssV3BaseScore": 3.7,
+      "isKev": false,
+      "cwes": [],
+      "published": 1679486100000
+    },
+    "attribution": {
+      "analyzerIdentity": "INTERNAL_ANALYZER",
+      "attributedOn": 1765900900000
+    },
+    "analysis": {
+      "isSuppressed": false
+    },
+    "matrix": "a2000000-0000-4000-8000-000000000001:a3000000-0000-4000-8000-000000000005:a1000000-0000-4000-8000-000000000009"
+  }
+]

@@ -12,5 +12,6 @@ import spotify from "@friday/module-spotify";
 import calendar from "@friday/module-calendar";
 import sonos from "@friday/module-sonos";
 import semaphore from "@friday/module-semaphore";
+import dependencyTrack from "@friday/module-dependency-track";
 
-export const modules: FridayModule[] = [builtin, media, brain, travel, spotify, calendar, sonos, semaphore];
+export const modules: FridayModule[] = [builtin, media, brain, travel, spotify, calendar, sonos, semaphore, dependencyTrack];

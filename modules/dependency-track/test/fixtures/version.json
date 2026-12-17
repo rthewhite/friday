@@ -1,0 +1,7 @@
+{
+  "timestamp": "2026-12-09T22:01:13Z",
+  "version": "5.2.3",
+  "uuid": "6d3c4b0e-2f6a-4a51-9d0e-1c2b3a4d5e6f",
+  "application": "Dependency-Track",
+  "framework": { "name": "Alpine", "version": "5.2.3", "timestamp": "2026-12-09T22:01:13Z", "uuid": "0f1e2d3c-4b5a-4968-8776-655443322110" }
+}

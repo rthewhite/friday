@@ -1,0 +1,82 @@
+[
+  {
+    "uuid": "a3000000-0000-4000-8000-000000000001",
+    "name": "log4j-core",
+    "group": "org.apache.logging.log4j",
+    "version": "2.14.1",
+    "classifier": "LIBRARY",
+    "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1?type=jar",
+    "internal": false,
+    "project": {
+      "uuid": "a2000000-0000-4000-8000-000000000001",
+      "name": "web-01"
+    }
+  },
+  {
+    "uuid": "a3000000-0000-4000-8000-000000000002",
+    "name": "log4j-core",
+    "group": "org.apache.logging.log4j",
+    "version": "2.14.1",
+    "classifier": "LIBRARY",
+    "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1?type=jar",
+    "internal": false,
+    "project": {
+      "uuid": "a2000000-0000-4000-8000-000000000002",
+      "name": "batch-02",
+      "version": "2026.12"
+    }
+  },
+  {
+    "uuid": "a3000000-0000-4000-8000-000000000003",
+    "name": "log4j-core",
+    "group": "org.apache.logging.log4j",
+    "version": "2.12.1",
+    "classifier": "LIBRARY",
+    "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.12.1?type=jar",
+    "internal": false,
+    "project": {
+      "uuid": "a2000000-0000-4000-8000-000000000003",
+      "name": "legacy-03",
+      "version": "1.0"
+    }
+  },
+  {
+    "uuid": "a3000000-0000-4000-8000-000000000004",
+    "name": "spring-beans",
+    "group": "org.springframework",
+    "version": "5.3.17",
+    "classifier": "LIBRARY",
+    "purl": "pkg:maven/org.springframework/spring-beans@5.3.17?type=jar",
+    "internal": false,
+    "project": {
+      "uuid": "a2000000-0000-4000-8000-000000000004",
+      "name": "web-02"
+    }
+  },
+  {
+    "uuid": "a3000000-0000-4000-8000-000000000005",
+    "name": "openssl",
+    "version": "3.0.2-0ubuntu1.10",
+    "classifier": "LIBRARY",
+    "purl": "pkg:deb/ubuntu/openssl@3.0.2-0ubuntu1.10?arch=amd64&distro=ubuntu-22.04",
+    "internal": false,
+    "project": {
+      "uuid": "a2000000-0000-4000-8000-000000000001",
+      "name": "web-01"
+    }
+  },
+  {
+    "uuid": "a3000000-0000-4000-8000-000000000006",
+    "name": "log4j-core",
+    "group": "org.apache.logging.log4j",
+    "version": "2.17.1",
+    "classifier": "LIBRARY",
+    "purl": "pkg:maven/org.apache.logging.log4j/log4j-core@2.17.1?type=jar",
+    "internal": false,
+    "project": {
+      "uuid": "a2000000-0000-4000-8000-000000000005",
+      "name": "webshop",
+      "version": "1.4.0"
+    }
+  }
+]

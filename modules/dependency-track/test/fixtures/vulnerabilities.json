@@ -1,0 +1,54 @@
+[
+  {
+    "uuid": "a1000000-0000-4000-8000-000000000001",
+    "vulnId": "CVE-2021-44228",
+    "source": "NVD",
+    "title": "Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+    "description": "Apache Log4j2 2.0-beta9 through 2.15.0 JNDI features used in configuration, log messages, and parameters do not protect against attacker controlled LDAP and other JNDI related endpoints.",
+    "published": "2021-12-10T19:05:00Z",
+    "cwes": [20, 400, 502, 917],
+    "cvssV3BaseScore": 10.0,
+    "cvssV3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
+    "severity": "CRITICAL",
+    "epssScore": 0.94358,
+    "epssPercentile": 0.99956,
+    "isKev": true,
+    "aliases": [{ "cveId": "CVE-2021-44228", "ghsaId": "GHSA-jfh8-c2jp-5v3q" }]
+  },
+  {
+    "uuid": "a1000000-0000-4000-8000-000000000002",
+    "vulnId": "GHSA-jfh8-c2jp-5v3q",
+    "source": "GITHUB",
+    "title": "Remote code injection in Log4j",
+    "published": "2021-12-10T20:15:22Z",
+    "cvssV3BaseScore": 10.0,
+    "severity": "CRITICAL",
+    "epssScore": 0.94358,
+    "epssPercentile": 0.99956,
+    "isKev": true,
+    "aliases": [{ "cveId": "CVE-2021-44228", "ghsaId": "GHSA-jfh8-c2jp-5v3q" }]
+  },
+  {
+    "uuid": "a1000000-0000-4000-8000-000000000003",
+    "vulnId": "CVE-2022-22965",
+    "source": "NVD",
+    "title": "Spring Framework RCE via Data Binding on JDK 9+",
+    "published": "2022-04-01T17:05:00Z",
+    "cvssV3BaseScore": 9.8,
+    "severity": "CRITICAL",
+    "epssScore": 0.9748,
+    "epssPercentile": 0.99981,
+    "isKev": true,
+    "aliases": [{ "cveId": "CVE-2022-22965", "ghsaId": "GHSA-36p3-wjmg-h94x" }]
+  },
+  {
+    "uuid": "a1000000-0000-4000-8000-000000000004",
+    "vulnId": "CVE-2014-0160",
+    "source": "NVD",
+    "title": "The TLS and DTLS implementations in OpenSSL 1.0.1 before 1.0.1g do not properly handle Heartbeat Extension packets",
+    "published": "2014-04-07T16:25:00Z",
+    "cvssV3BaseScore": 7.5,
+    "severity": "HIGH",
+    "isKev": true
+  }
+]

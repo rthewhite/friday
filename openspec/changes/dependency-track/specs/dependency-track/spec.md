@@ -65,7 +65,7 @@ A failed request SHALL fail the tool with a message naming the cause:
 
 ### Requirement: Vulnerability ids
 
-A tool that takes a vulnerability id SHALL trim it and accept any case. A `CVE-` id SHALL be read in upper case. A `GHSA-` id SHALL get an upper-case prefix and keep the rest in lower case. Other ids (such as `PYSEC-`, `GO-`, `OSV-` or `SNYK-` ids) SHALL be used as given. An empty id, or one with characters other than letters, digits, `-`, `_`, `.` and `:`, or longer than 64 characters, SHALL be refused without any request.
+A tool that takes a vulnerability id SHALL trim it and accept any case. A `CVE-` id SHALL be read in upper case. A `GHSA-` id SHALL get an upper-case prefix and keep the rest in lower case. Other ids (such as `PYSEC-`, `GO-`, `OSV-` or `SNYK-` ids) SHALL get the letters before their first `-` in upper case and keep the rest as given. An empty id, one with characters other than letters, digits, `-`, `_`, `.` and `:`, one without any letter or digit, or one longer than 64 characters, SHALL be refused without any request.
 
 #### Scenario: Lower-case CVE
 - **WHEN** `dtrack_vulnerability_impact` is called with ` cve-2021-44228 `
@@ -75,11 +75,15 @@ A tool that takes a vulnerability id SHALL trim it and accept any case. A `CVE-`
 - **WHEN** it is called with `ghsa-JFH8-C2JP-5V3Q`
 - **THEN** it looks up `GHSA-jfh8-c2jp-5v3q`
 
+#### Scenario: Lower-case OSV id
+- **WHEN** it is called with `pysec-2021-19` and a project has a finding of `PYSEC-2021-19`
+- **THEN** it looks up `PYSEC-2021-19` and lists that project as affected
+
 ### Requirement: Vulnerability impact
 
 `dtrack_vulnerability_impact` SHALL take a required vulnerability `id` and answer whether the portfolio is affected and where.
 
-It SHALL look up the id as a vulnerability record. A `CVE-` id is looked up in the NVD, GitHub and OSV sources, a `GHSA-` id in GitHub and OSV, and any other id in OSV. The aliases of every record found SHALL be added to the set of ids to search, at most 10 in all. It SHALL then gather the portfolio's findings for each id in the set, suppressed ones included and inactive projects excluded, and keep only findings whose vulnerability id equals one of the ids exactly. Findings of the same component and vulnerability SHALL be counted once.
+It SHALL look up the id as a vulnerability record. A `CVE-` id is looked up in the NVD, GitHub and OSV sources, a `GHSA-` id in GitHub and OSV, and any other id in OSV. The aliases of every record found SHALL be added to the set of ids to search, at most 10 in all. It SHALL then gather the portfolio's findings for each id in the set, suppressed ones included and inactive projects excluded, and keep only findings whose vulnerability id equals one of the ids, ignoring case. Findings of the same component and vulnerability SHALL be counted once.
 
 The result SHALL have:
 - `vulnerability`: the id asked for, plus from the first record found its `source`, `title`, `severity`, the CVSS v3 or v4 score, the EPSS score, whether it is a known exploited vulnerability (`kev`), `published` (date only), and the `aliases`;
@@ -133,7 +137,7 @@ When no record and no finding is found, the result SHALL say Dependency-Track do
 
 The project SHALL be resolved as follows. With a `version`, it is the project with exactly that name and version. Without one, it is the active project with exactly that name, and when several versions are active, the one flagged as latest. When there is no exact match, active projects whose name contains the text are offered: one candidate is used, several are refused with up to 10 names to choose from, and none is refused saying no project matches.
 
-The result SHALL give the project (`name`, `version`, `tags`, `classifier`, last BOM import), its current counts (critical, high, medium, low, unassigned, suppressed and total findings), and its findings, most severe first, then by vulnerability id. Each finding has the vulnerability id, severity, title (when set), the component `name`, `version`, `purl` (when set), the analysis `state` (when set), `suppressed` (only when true) and a `ref`. Without `includeSuppressed`, suppressed findings and findings with state `NOT_AFFECTED`, `FALSE_POSITIVE` or `RESOLVED` SHALL be left out. At most 50 findings SHALL be listed, followed by the count of the ones left out.
+The result SHALL give the project (`name`, `version`, `tags`, `classifier`, last BOM import), its current counts (critical, high, medium, low, unassigned, suppressed and total findings) as Dependency-Track reports them (it reports zeros for a project whose metrics it hasn't computed yet, and the counts are left out when it answers with no content), and its findings, most severe first, then by vulnerability id. Each finding has the vulnerability id, severity, title (when set), the component `name`, `version`, `purl` (when set), the analysis `state` (when set), `suppressed` (only when true) and a `ref`. Without `includeSuppressed`, suppressed findings and findings with state `NOT_AFFECTED`, `FALSE_POSITIVE` or `RESOLVED` SHALL be left out. At most 50 findings SHALL be listed, followed by the count of the ones left out. Findings SHALL be read from Dependency-Track most severe first, at most 500. When the project has more, the result SHALL say it is incomplete and give no count of the ones left out, unless `minSeverity` is given and the findings read already go below it, which makes the list complete for that severity.
 
 #### Scenario: Host by name
 - **WHEN** called with `project: "web-01"` and one active project has that exact name
@@ -147,9 +151,14 @@ The result SHALL give the project (`name`, `version`, `tags`, `classifier`, last
 - **WHEN** called with `minSeverity: "HIGH"`
 - **THEN** only critical and high findings are listed, and the counts still cover every severity
 
+#### Scenario: More findings than Friday reads
+- **WHEN** the project has 1,409 open findings, 69 of them critical
+- **THEN** the 500 most severe are read, the 50 listed are all critical, and the result says it is incomplete
+- **AND** with `minSeverity: "CRITICAL"` the result lists 50 of the 69 criticals with 19 left out, and isn't marked incomplete
+
 ### Requirement: Portfolio summary
 
-`dtrack_portfolio_summary` SHALL take no parameters and return the portfolio's current metrics: projects, vulnerable projects, components, vulnerable components, findings per severity (critical, high, medium, low, unassigned), total, audited and suppressed findings, the inherited risk score, and when the metrics were last computed.
+`dtrack_portfolio_summary` SHALL take no parameters and return the portfolio's current metrics: projects, vulnerable projects, components, vulnerable components, findings per severity (critical, high, medium, low, unassigned), total, audited and suppressed findings, the inherited risk score, and when the metrics were last computed. Before Dependency-Track's first metrics run, when it answers with no content, the result SHALL say the metrics aren't computed yet instead of failing.
 
 #### Scenario: Summary
 - **WHEN** called
@@ -171,11 +180,15 @@ Every finding a read tool lists SHALL carry a `ref`: a short id of a letter `f` 
 
 `dtrack_set_analysis` SHALL take `findings` (1 to 50 refs), a required `state` (`EXPLOITABLE`, `IN_TRIAGE`, `FALSE_POSITIVE`, `NOT_AFFECTED` or `RESOLVED`), an optional `justification` (`CODE_NOT_PRESENT`, `CODE_NOT_REACHABLE`, `REQUIRES_CONFIGURATION`, `REQUIRES_DEPENDENCY`, `REQUIRES_ENVIRONMENT`, `PROTECTED_BY_COMPILER`, `PROTECTED_AT_RUNTIME`, `PROTECTED_AT_PERIMETER` or `PROTECTED_BY_MITIGATING_CONTROL`), an optional `response` (`CAN_NOT_FIX`, `WILL_NOT_FIX`, `UPDATE`, `ROLLBACK` or `WORKAROUND_AVAILABLE`), a required `details` (the reason, 1 to 2000 characters) and an optional `suppress` (true or false). A `justification` SHALL be accepted only with state `NOT_AFFECTED`. Every argument SHALL be checked before any request.
 
-It SHALL NOT change anything. It SHALL read the current analysis of each finding and return a preview: per finding, the project, component, vulnerability id, its current state and suppression, and what they would become. It SHALL also return a confirmation `token` (6 characters) and that the token expires in 5 minutes. The description SHALL say to read the preview to the user and call `dtrack_confirm` only after they agree.
+It SHALL NOT change anything. It SHALL read the current analysis of each finding and return a preview: per finding, the project, component, vulnerability id, its current state, justification, vendor response and suppression, and what they would become. A state other than `NOT_AFFECTED` SHALL clear the justification (to `NOT_SET`). A justification, response or suppression the decision doesn't give SHALL stay as it is. It SHALL also return a confirmation `token` (6 characters) and that the token expires in 5 minutes. The description SHALL say to read the preview to the user and call `dtrack_confirm` only after they agree.
 
 #### Scenario: Preview not affected
 - **WHEN** called with two refs, `state: "NOT_AFFECTED"`, `justification: "CODE_NOT_REACHABLE"`, `details: "JNDI lookups disabled"` and `suppress: true`
 - **THEN** the result lists both findings with their current state (for example `NOT_SET`, not suppressed) and the new one, plus a token, and nothing is written to Dependency-Track
+
+#### Scenario: Leaving not affected
+- **WHEN** a finding is `NOT_AFFECTED` with justification `CODE_NOT_REACHABLE` and response `WILL_NOT_FIX`, and is previewed and confirmed as `EXPLOITABLE` without a justification or response
+- **THEN** the preview shows the justification becoming `NOT_SET` and the response staying `WILL_NOT_FIX`, and Dependency-Track records `EXPLOITABLE` with justification `NOT_SET` and response `WILL_NOT_FIX`
 
 #### Scenario: Justification with the wrong state
 - **WHEN** called with `state: "EXPLOITABLE"` and a `justification`
@@ -183,7 +196,7 @@ It SHALL NOT change anything. It SHALL read the current analysis of each finding
 
 ### Requirement: Triage confirmation
 
-`dtrack_confirm` SHALL take the `token` from a preview. A token SHALL work once, only within 5 minutes, and only for the user who previewed it. A token that is unknown, used, expired or another user's SHALL be refused with nothing changed, saying to preview again. For each finding, in the order previewed, it SHALL re-read the analysis. When the state or suppression differs from the preview, it SHALL skip that finding as changed meanwhile. Otherwise it SHALL record the decision with the previewed state, justification, response, details and suppression, and an audit comment naming Friday and the user's name (or "Friday" alone for a call without a user). The result SHALL list the findings updated, skipped and failed, each with its reason. One finding failing SHALL NOT stop the others.
+`dtrack_confirm` SHALL take the `token` from a preview. A token SHALL work once, only within 5 minutes, and only for the user who previewed it. A token that is unknown, used, expired or another user's SHALL be refused with nothing changed, saying to preview again. For each finding, in the order previewed, it SHALL re-read the analysis. When the state or suppression differs from the preview, it SHALL skip that finding as changed meanwhile. Otherwise it SHALL record the decision with the previewed state, justification, response, details and suppression, sending a justification, response or suppression only when it changes, and an audit comment naming Friday and the user's name (or "Friday" alone for a call without a user). The result SHALL list the findings updated, skipped and failed, each with its reason. One finding failing SHALL NOT stop the others.
 
 #### Scenario: Confirmed
 - **WHEN** the user agrees and `dtrack_confirm` is called with the token within 5 minutes

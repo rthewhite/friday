@@ -74,6 +74,12 @@ importers:
         specifier: ^4.5.1
         version: 4.6.4(vue@3.5.43(typescript@7.0.2))
 
+  modules/dependency-track:
+    dependencies:
+      '@friday/sdk':
+        specifier: workspace:*
+        version: link:../../packages/sdk
+
   modules/media:
     dependencies:
       '@friday/sdk':
@@ -125,6 +131,9 @@ importers:
       '@friday/module-calendar':
         specifier: workspace:*
         version: link:../../modules/calendar
+      '@friday/module-dependency-track':
+        specifier: workspace:*
+        version: link:../../modules/dependency-track
       '@friday/module-media':
         specifier: workspace:*
         version: link:../../modules/media
