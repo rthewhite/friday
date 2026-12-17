@@ -5,19 +5,21 @@ import { createSemaphoreModule } from "../src/index.js";
 import { fakeSemaphore } from "./fake-semaphore.js";
 import { household } from "./fixtures.js";
 
-const TOOLS = ["semaphore_list_templates", "semaphore_run_task", "semaphore_confirm_run", "semaphore_list_tasks", "semaphore_task_status", "semaphore_task_output"];
+const READ = ["semaphore_list_templates", "semaphore_list_tasks", "semaphore_task_status", "semaphore_task_output"];
+const TOOLS = [...READ, "semaphore_run_task", "semaphore_confirm_run", "semaphore_start_task"];
 
 async function host(s = fakeSemaphore(household()), extra: Parameters<typeof createTestHost>[1] = {}) {
   return createTestHost(createSemaphoreModule({ fetch: s.fetch }), { env: s.env, ...extra });
 }
 
-test("the six tools are offered in voice, chat and agent, to non-owners too", async () => {
+test("reading is on every channel, preview + confirm on voice and chat, the direct start for agents only; not owner-only", async () => {
   const sanne = { id: "sanne", name: "Sanne", role: "member" as const };
   const h = await host(undefined, { user: sanne, owner: { id: "raymond", name: "Raymond" } });
   assert.deepEqual([...h.tools].sort(), [...TOOLS].sort());
-  for (const channel of ["voice", "chat", "agent"] as const) {
-    for (const t of TOOLS) assert.ok(h.toolsIn(channel).includes(t), `${t} in ${channel}`);
-  }
+  const offered = (channel: "voice" | "chat" | "agent") => h.toolsIn(channel).filter((t) => t.startsWith("semaphore_")).sort();
+  assert.deepEqual(offered("voice"), [...READ, "semaphore_confirm_run", "semaphore_run_task"].sort());
+  assert.deepEqual(offered("chat"), [...READ, "semaphore_confirm_run", "semaphore_run_task"].sort());
+  assert.deepEqual(offered("agent"), [...READ, "semaphore_start_task"].sort());
   const r = await h.call("semaphore_list_templates", {});
   assert.ok(!("error" in r.result), JSON.stringify(r.result));
 });

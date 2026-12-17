@@ -72,10 +72,10 @@ function surveyValue(v: SurveyVar, raw: unknown): string | number {
 }
 
 /**
- * The task request for `template` with these options, or a failure naming what's wrong. `userName` goes into the
- * message, the only place Semaphore shows who actually asked (the token's user starts the task).
+ * The task request for `template` with these options, or a failure naming what's wrong. `userName` (and whether an
+ * agent asked) goes into the message, the only place Semaphore shows who actually asked (the token's user starts it).
  */
-export function checkRunOptions(template: Template, args: RunArgs, userName?: string): { body: TaskRequest; options: RunOptions } {
+export function checkRunOptions(template: Template, args: RunArgs, userName?: string, byAgent = false): { body: TaskRequest; options: RunOptions } {
   const vars = template.survey_vars ?? [];
   const given = args.survey ?? {};
   if (typeof given !== "object" || given === null || Array.isArray(given)) fail("survey must be an object from survey variable name to value.");
@@ -120,7 +120,7 @@ export function checkRunOptions(template: Template, args: RunArgs, userName?: st
 
   const body: TaskRequest = {
     template_id: template.id,
-    message: userName ? `Started by Friday for ${userName}` : "Started by Friday",
+    message: `Started by ${byAgent ? "a Friday agent" : "Friday"}${userName ? ` for ${userName}` : ""}`,
     ...(Object.keys(values).length && { environment: JSON.stringify(values) }),
     ...(dryRun && { dry_run: true as const }),
     ...(diff && { diff: true as const }),

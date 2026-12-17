@@ -153,14 +153,34 @@ test("another user's token is refused like an unknown one, and stays valid for i
   assert.equal((await h.call("semaphore_confirm_run", { token })).result.taskId, 1000);
 });
 
-test("a voice device's preview can be confirmed only from that device", async () => {
+test("a voice speaker can neither preview nor confirm; the Talk page (voice, no device) can", async () => {
   const { s, make } = setup();
   const h = await make();
-  const { token } = (await h.call("semaphore_run_task", { template: "Deploy core" }, { user: RAYMOND, device: "kitchen" })).result as { token: string };
-  assert.match(err(await h.call("semaphore_confirm_run", { token }, { user: RAYMOND, device: "bedroom" })), /unknown or was already used/);
-  assert.match(err(await h.call("semaphore_confirm_run", { token }, { user: RAYMOND })), /unknown or was already used/);
+  const refused = /can't be started from a voice speaker, because a speaker acts for the household owner whoever is talking\. Start it from chat or the Talk page\./;
+  assert.match(err(await h.call("semaphore_run_task", { template: "Deploy core" }, { user: RAYMOND, channel: "voice", device: "kitchen" })), refused);
+  const { token } = (await h.call("semaphore_run_task", { template: "Deploy core" }, { user: RAYMOND, channel: "voice" })).result as { token: string };
+  assert.match(err(await h.call("semaphore_confirm_run", { token }, { user: RAYMOND, channel: "voice", device: "kitchen" })), refused);
   assert.equal(posts(s).length, 0);
-  assert.equal((await h.call("semaphore_confirm_run", { token }, { user: RAYMOND, device: "kitchen" })).result.taskId, 1000);
+  assert.equal((await h.call("semaphore_confirm_run", { token }, { user: RAYMOND, channel: "voice" })).result.taskId, 1000);
+});
+
+test("an agent's direct start starts at once, says an agent started it, and checks options like a preview", async () => {
+  const { s, make } = setup();
+  const h = await make();
+  const r = await h.call("semaphore_start_task", { template: "backup", survey: { target: "nas" }, dryRun: true }, { user: RAYMOND, channel: "agent" });
+  assert.deepEqual(r.result, { taskId: 1000, project: "Homelab", template: "Nightly backup", status: "waiting", options: { survey: { target: "nas", keep: 7 }, dryRun: true } });
+  assert.deepEqual(posts(s).map((p) => p.body), [{ template_id: 10, message: "Started by a Friday agent for Raymond", environment: JSON.stringify({ target: "nas", keep: 7 }), dry_run: true }]);
+  assert.match(err(await h.call("semaphore_start_task", { template: "backup" }, { user: RAYMOND, channel: "agent" })), /needs the survey variable target/);
+  assert.equal(posts(s).length, 1);
+});
+
+test("the direct start's description asks for approve mode, and preview + confirm aren't offered to agents", async () => {
+  const { make } = setup();
+  const h = await make();
+  const d = h.registry.declarations("agent").find((x) => x.name === "semaphore_start_task");
+  assert.match(d!.description!, /mode `approve`/);
+  assert.match(err(await h.call("semaphore_confirm_run", { token: "abcdef" }, { user: RAYMOND, channel: "agent" })), /unknown tool/);
+  assert.match(err(await h.call("semaphore_start_task", { template: "Deploy core" }, { user: RAYMOND, channel: "chat" })), /unknown tool/);
 });
 
 test("a call without a user previews and confirms with the plain message", async () => {

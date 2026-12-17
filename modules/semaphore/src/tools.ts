@@ -1,13 +1,14 @@
 /**
- * The SemaphoreUI tools. Offered on every channel and not owner-only: module access decides who gets them, and the
- * token's Semaphore user decides what they can see and start.
+ * The SemaphoreUI tools. Not owner-only: module access decides who gets them, and the token's Semaphore user decides
+ * what they can see and start. Reading is on every channel. Starting is preview + confirm on voice and chat (never from
+ * a voice speaker), and one direct start for agents, meant for approve mode.
  */
-import { householdTimeZone, Type, type ModuleContext } from "@friday/sdk";
+import { householdTimeZone, Type, type ModuleContext, type ToolCallContext } from "@friday/sdk";
 import { clientFromConfig, SemaphoreError, type SemaphoreClient } from "./client.js";
 import type { SemaphoreOptions } from "./index.js";
 import { findTask, findTemplate, listTemplates, projectsIn, taskIdOf } from "./resolve.js";
 import { outputLines, tail } from "./output.js";
-import { checkRunOptions, type RunArgs } from "./run.js";
+import { checkRunOptions, type RunArgs, type TaskRequest } from "./run.js";
 import { appOf, templateView } from "./templates.js";
 import { RunTokens, userKeyOf } from "./tokens.js";
 import { taskView, type TaskView } from "./tasks.js";
@@ -16,15 +17,44 @@ import type { Project, Task, TaskOutputLine, Template } from "./types.js";
 export const DEFAULT_TASKS = 5;
 export const MAX_TASKS = 20;
 
+const PROJECT_PARAM = {
+  type: Type.STRING,
+  description: "SemaphoreUI project name or id. Optional: without it every project the token can see is searched.",
+};
+
+/** The parameters of semaphore_run_task and semaphore_start_task. JSON Schema, because `survey` is an open map. */
+const RUN_SCHEMA = {
+  type: "object",
+  properties: {
+    template: { type: "string", description: "Template name (or a unique part of it) or id" },
+    project: { type: "string", description: PROJECT_PARAM.description },
+    survey: {
+      type: "object",
+      description: "Answers to the template's survey: variable name to value (as text; numbers for int variables are fine as text). Variables with a default may be left out. Secret variables can't be given.",
+      additionalProperties: { type: "string" },
+    },
+    dryRun: { type: "boolean", description: "Ansible only: run in check mode, changing nothing" },
+    diff: { type: "boolean", description: "Ansible only: show the changes Ansible makes (or would make)" },
+    limit: { type: "string", description: "Ansible only: limit the run to these hosts or groups (Ansible --limit pattern)" },
+  },
+  required: ["template"],
+};
+
+/**
+ * A voice speaker acts for the household owner whoever is talking, so module access can't tell who asked: starting a
+ * task needs chat or the Talk page, where a person is logged in.
+ */
+function notOnSpeaker(call: ToolCallContext): void {
+  if (call.device) {
+    throw new SemaphoreError(undefined, "SemaphoreUI tasks can't be started from a voice speaker, because a speaker acts for the household owner whoever is talking. Start it from chat or the Talk page.");
+  }
+}
+
 const TASK_ID_PARAM = { type: Type.INTEGER, description: "The SemaphoreUI task number, e.g. 412" };
 
 const taskLimit = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) ? Math.min(MAX_TASKS, Math.max(1, Math.floor(value))) : DEFAULT_TASKS;
 
-const PROJECT_PARAM = {
-  type: Type.STRING,
-  description: "SemaphoreUI project name or id. Optional: without it every project the token can see is searched.",
-};
 
 export function defineSemaphoreTools(ctx: ModuleContext, opts: SemaphoreOptions): void {
   const client = (): SemaphoreClient => clientFromConfig(ctx.config, { fetch: opts.fetch, timeoutMs: opts.timeoutMs });
@@ -77,36 +107,47 @@ export function defineSemaphoreTools(ctx: ModuleContext, opts: SemaphoreOptions)
     },
   });
 
+  /** Resolve the template and check the options: everything a start needs, nothing started. */
+  async function prepare(args: RunArgs & { template?: unknown; project?: string }, userName: string | undefined, byAgent: boolean) {
+    if (typeof args.template !== "string" && typeof args.template !== "number") throw new SemaphoreError(undefined, "Name the template to run.");
+    const { project, template } = await findTemplate(client(), args.template, args.project);
+    const { body, options } = checkRunOptions(template, args, userName, byAgent);
+    return { project, template, body, options };
+  }
+
+  /** POST the task; a start that may have happened without an answer says to look before trying again. */
+  async function start(projectId: number, projectName: string, templateName: string, body: TaskRequest) {
+    let task: Task | undefined;
+    try {
+      task = await client().post<Task>(`/project/${projectId}/tasks`, body, { project: projectName, action: "start tasks", notFound: `Project ${projectName} or template ${templateName} wasn't found in SemaphoreUI.` });
+    } catch (e) {
+      if (e instanceof SemaphoreError && e.status === undefined) {
+        throw new SemaphoreError(undefined, `${e.message} The task may have started anyway: check semaphore_list_tasks before trying again.`);
+      }
+      throw e;
+    }
+    if (!task || typeof task.id !== "number") {
+      throw new SemaphoreError(undefined, "SemaphoreUI accepted the request but didn't say which task it started: check semaphore_list_tasks.");
+    }
+    return { taskId: task.id, project: projectName, template: templateName, status: task.status ?? "waiting" };
+  }
+
   ctx.defineTool<RunArgs & { template?: string; project?: string }>({
     name: "semaphore_run_task",
     description:
       "Prepare to start a SemaphoreUI task from a template. This starts NOTHING: it checks the template and options and " +
       "returns a preview and a confirmation token. Tell the user what will run (project, template, options) and call " +
       "semaphore_confirm_run with the token only after they agreed. The token works once, for 5 minutes, and only for " +
-      "the same user (and voice device). Survey variables the template declares go in `survey`; dryRun, diff and limit are for Ansible templates only.",
-    parametersJsonSchema: {
-      type: "object",
-      properties: {
-        template: { type: "string", description: "Template name (or a unique part of it) or id" },
-        project: { type: "string", description: PROJECT_PARAM.description },
-        survey: {
-          type: "object",
-          description: "Answers to the template's survey: variable name to value (as text; numbers for int variables are fine as text). Variables with a default may be left out. Secret variables can't be given.",
-          additionalProperties: { type: "string" },
-        },
-        dryRun: { type: "boolean", description: "Ansible only: run in check mode, changing nothing" },
-        diff: { type: "boolean", description: "Ansible only: show the changes Ansible makes (or would make)" },
-        limit: { type: "string", description: "Ansible only: limit the run to these hosts or groups (Ansible --limit pattern)" },
-      },
-      required: ["template"],
-    },
+      "the same user. Not available on a voice speaker. Survey variables the template declares go in `survey`; dryRun, " +
+      "diff and limit are for Ansible templates only.",
+    channels: ["voice", "chat"],
+    parametersJsonSchema: RUN_SCHEMA,
     handler: async (args, call) => {
-      if (typeof args.template !== "string" && typeof args.template !== "number") throw new SemaphoreError(undefined, "Name the template to run.");
-      const { project, template } = await findTemplate(client(), args.template, args.project);
-      const { body, options } = checkRunOptions(template, args, call.user?.name);
+      notOnSpeaker(call);
+      const { project, template, body, options } = await prepare(args, call.user?.name, false);
       const { token, expiresInSeconds } = tokens.issue({
         projectId: project.id, projectName: project.name, templateId: template.id, templateName: template.name,
-        body, options, userKey: userKeyOf(call),
+        body, options, userKey: userKeyOf(call.user),
       });
       return {
         preview: {
@@ -128,26 +169,30 @@ export function defineSemaphoreTools(ctx: ModuleContext, opts: SemaphoreOptions)
     description:
       "Start the SemaphoreUI task previewed by semaphore_run_task, exactly as previewed. Call it only after the user " +
       "agreed to the preview. Returns the new task's id and status; follow it with semaphore_task_status or semaphore_task_output.",
+    channels: ["voice", "chat"],
     parameters: {
       type: Type.OBJECT,
       properties: { token: { type: Type.STRING, description: "The token semaphore_run_task returned" } },
       required: ["token"],
     },
     handler: async ({ token }, call) => {
-      const run = tokens.take(token, userKeyOf(call));
-      let task: Task | undefined;
-      try {
-        task = await client().post<Task>(`/project/${run.projectId}/tasks`, run.body, { project: run.projectName, action: "start tasks", notFound: `Project ${run.projectName} or template ${run.templateName} wasn't found in SemaphoreUI.` });
-      } catch (e) {
-        if (e instanceof SemaphoreError && e.status === undefined) {
-          throw new SemaphoreError(undefined, `${e.message} The task may have started anyway: check semaphore_list_tasks before trying again.`);
-        }
-        throw e;
-      }
-      if (!task || typeof task.id !== "number") {
-        throw new SemaphoreError(undefined, "SemaphoreUI accepted the request but didn't say which task it started: check semaphore_list_tasks.");
-      }
-      return { taskId: task.id, project: run.projectName, template: run.templateName, status: task.status ?? "waiting" };
+      notOnSpeaker(call);
+      const run = tokens.take(token, userKeyOf(call.user));
+      return start(run.projectId, run.projectName, run.templateName, run.body);
+    },
+  });
+
+  ctx.defineTool<RunArgs & { template?: string; project?: string }>({
+    name: "semaphore_start_task",
+    description:
+      "Start a SemaphoreUI task from a template right away (agents only). Give this tool the mode `approve` in the " +
+      "agent, so a person approves each start: the parked call is the preview. Survey variables the template declares " +
+      "go in `survey`; dryRun, diff and limit are for Ansible templates only. Returns the new task's id and status.",
+    channels: ["agent"],
+    parametersJsonSchema: RUN_SCHEMA,
+    handler: async (args, call) => {
+      const { project, template, body, options } = await prepare(args, call.user?.name, true);
+      return { ...(await start(project.id, project.name, template.name, body)), options };
     },
   });
 

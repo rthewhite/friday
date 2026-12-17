@@ -8,10 +8,11 @@ The homelab's Ansible (and other) jobs run from SemaphoreUI. Today starting one,
 
 - New in-process module `modules/semaphore` (id `semaphore`, label SemaphoreUI) talking to Semaphore's REST API (`/api`) with a bearer API token.
 - Two required config keys: `SEMAPHORE_URL` (plain, the base URL of the Semaphore server) and `SEMAPHORE_API_TOKEN` (secret). Both are read per call, so a corrected value needs no reload.
-- Six tools, on every channel, available to everyone and narrowed by module access when an admin wants:
+- Seven tools, available to everyone and narrowed by module access when an admin wants. Reading is on every channel. Starting is preview + confirm on voice and chat, never from a voice speaker (a speaker acts for the owner whoever talks), and one direct start for agents, meant for approve mode:
   - `semaphore_list_templates`: the projects and templates the token can see, with each template's survey variables.
   - `semaphore_run_task`: resolves a template (by name or id, across projects when no project is given), checks the run options and returns a **preview** plus a single-use 5-minute confirmation token. It starts nothing.
   - `semaphore_confirm_run`: starts exactly the previewed task. Only the user who asked for the preview can confirm it.
+  - `semaphore_start_task` (agents only): checks and starts at once; give it mode `approve` so the parked call is the preview and the approval the confirmation.
   - `semaphore_list_tasks`: recent tasks (optionally of one template) with status, times and who started them.
   - `semaphore_task_status`: one task's status, whether it is finished, times and duration.
   - `semaphore_task_output`: one task's log, with ANSI codes stripped, the last N lines and an optional case-insensitive filter, capped in size.

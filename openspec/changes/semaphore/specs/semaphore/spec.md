@@ -8,7 +8,7 @@ Lets Friday work with the household's SemaphoreUI server as the `semaphore` modu
 
 ### Requirement: SemaphoreUI module and configuration
 
-An in-process module with id `semaphore` and label `SemaphoreUI` SHALL register the tools `semaphore_list_templates`, `semaphore_run_task`, `semaphore_confirm_run`, `semaphore_list_tasks`, `semaphore_task_status` and `semaphore_task_output`, offered on every channel (voice, chat and agent). None of them SHALL be owner-only. Who may use them SHALL be decided by module access, like any other module's tools.
+An in-process module with id `semaphore` and label `SemaphoreUI` SHALL register seven tools. `semaphore_list_templates`, `semaphore_list_tasks`, `semaphore_task_status` and `semaphore_task_output` SHALL be offered on every channel (voice, chat and agent). `semaphore_run_task` and `semaphore_confirm_run` SHALL be offered on voice and chat only, and `semaphore_start_task` on agent only. None of them SHALL be owner-only. Who may use them SHALL be decided by module access, like any other module's tools.
 
 The manifest SHALL declare two required keys: `SEMAPHORE_URL` (plain: the base URL of the Semaphore web UI, http or https) and `SEMAPHORE_API_TOKEN` (secret: a Semaphore API token). Both SHALL be read on every call, so a value saved in Settings > Configuration takes effect without reloading the module. A trailing `/` or `/api` on `SEMAPHORE_URL` SHALL be ignored. A value that is not an absolute http(s) URL SHALL fail the tool with a message naming `SEMAPHORE_URL`, without any request being made.
 
@@ -16,7 +16,7 @@ What Friday can see and start SHALL be exactly what the Semaphore user behind th
 
 #### Scenario: Loaded with both keys
 - **WHEN** Friday starts with `SEMAPHORE_URL` and `SEMAPHORE_API_TOKEN` set
-- **THEN** the `semaphore` module is `loaded` and its six tools are offered in voice, chat and agent
+- **THEN** the `semaphore` module is `loaded`, the four reading tools are offered in voice, chat and agent, preview and confirm in voice and chat, and `semaphore_start_task` in agent
 
 #### Scenario: Not configured
 - **WHEN** `SEMAPHORE_API_TOKEN` is unset
@@ -74,7 +74,11 @@ A task SHALL be named by its numeric id. Without `project`, the task SHALL be lo
 
 ### Requirement: Previewing a task
 
-`semaphore_run_task` SHALL take `template` (required), an optional `project`, and the run options of the next requirement. It SHALL resolve and validate everything, and SHALL NOT start a task. It SHALL return a `preview` (project and template names, the template's `app` and `description`, and the options as they will be sent), a `token` and `expiresInSeconds`. The token SHALL be 6 characters, SHALL work once and SHALL expire after 5 minutes. It SHALL hold the exact request that confirming will send. The tool's description and result SHALL tell the model to say what will run and to call `semaphore_confirm_run` only after the user agreed.
+`semaphore_run_task` SHALL take `template` (required), an optional `project`, and the run options of the next requirement. It SHALL resolve and validate everything, and SHALL NOT start a task. In a voice device's session, `semaphore_run_task` and `semaphore_confirm_run` SHALL fail with a message saying tasks can't be started from a voice speaker, because a speaker acts for the household owner whoever is talking, and to use chat or the Talk page. The Talk page, which has no device, SHALL be allowed. It SHALL return a `preview` (project and template names, the template's `app` and `description`, and the options as they will be sent), a `token` and `expiresInSeconds`. The token SHALL be 6 characters, SHALL work once and SHALL expire after 5 minutes. It SHALL hold the exact request that confirming will send. The tool's description and result SHALL tell the model to say what will run and to call `semaphore_confirm_run` only after the user agreed.
+
+#### Scenario: From a voice speaker
+- **WHEN** someone at the kitchen speaker asks to run `Deploy core`, and the call comes from that device's session
+- **THEN** `semaphore_run_task` fails saying tasks can't be started from a voice speaker and to use chat or the Talk page, and a `semaphore_confirm_run` call from that session fails the same way
 
 #### Scenario: Preview starts nothing
 - **WHEN** `semaphore_run_task` is called for `Nightly backup`
@@ -90,7 +94,7 @@ A task SHALL be named by its numeric id. Without `project`, the task SHALL be lo
 - `survey`: an object from survey variable name to value. Every name SHALL be one of the template's survey variables. A required variable without a default SHALL be given. An `int` variable SHALL be an integer. A variable with allowed values SHALL get one of them. A `secret` variable SHALL be refused, with a message saying to start such runs in Semaphore. A template whose required secret variable has no default SHALL be refused the same way.
 - `dryRun`, `diff` (booleans) and `limit` (a non-empty string of hosts or groups), only for Ansible templates. For other templates, setting any of them SHALL fail the tool.
 
-A non-secret survey variable not given SHALL get its default, shown in the preview, as Semaphore's own form fills it in. A value from a list of allowed values SHALL be matched without regard to case and sent as listed. `dryRun` or `diff` set to false counts as not set. Survey values SHALL be sent to Semaphore as the task's environment, the way Semaphore's own UI sends them. Every task Friday starts SHALL carry the message `Started by Friday for <user name>`, or `Started by Friday` for a call without a user.
+A non-secret survey variable not given SHALL get its default, shown in the preview, as Semaphore's own form fills it in. A value from a list of allowed values SHALL be matched without regard to case and sent as listed. `dryRun` or `diff` set to false counts as not set. Survey values SHALL be sent to Semaphore as the task's environment, the way Semaphore's own UI sends them. Every task Friday starts SHALL carry the message `Started by Friday for <user name>`, or `Started by Friday` for a call without a user. A task an agent starts SHALL say `Started by a Friday agent for <user name>`.
 
 #### Scenario: Survey value outside the choices
 - **WHEN** `survey: { target: "usb" }` is given and `target` allows only `nas` and `cloud`
@@ -118,7 +122,7 @@ A non-secret survey variable not given SHALL get its default, shown in the previ
 
 ### Requirement: Confirming a run
 
-`semaphore_confirm_run` SHALL take the `token` and start exactly the previewed task. The token SHALL be usable only by the same user who previewed it (or, for a preview made without a user, only by a call without a user), and, for a preview made in a voice device's session, only from that same device. An unknown, used or expired token, or one from another user, SHALL fail with a message saying nothing was started and to preview again. A token SHALL be used up by its first confirm, including when Semaphore then refuses the task. On success the result SHALL have the new task's `taskId`, `project`, `template` and `status`.
+`semaphore_confirm_run` SHALL take the `token` and start exactly the previewed task. The token SHALL be usable only by the same user who previewed it (or, for a preview made without a user, only by a call without a user),. An unknown, used or expired token, or one from another user, SHALL fail with a message saying nothing was started and to preview again. A token SHALL be used up by its first confirm, including when Semaphore then refuses the task. On success the result SHALL have the new task's `taskId`, `project`, `template` and `status`.
 
 #### Scenario: Confirmed
 - **WHEN** the user agrees and `semaphore_confirm_run` is called with the preview's token
@@ -136,9 +140,21 @@ A non-secret survey variable not given SHALL get its default, shown in the previ
 - **WHEN** Sanne confirms a token from Raymond's preview
 - **THEN** the tool fails as for an unknown token, and Raymond's token is still valid for him
 
-#### Scenario: Another device
-- **WHEN** a preview is made on the kitchen speaker and its token is confirmed from the bedroom speaker (both acting for the owner)
-- **THEN** the tool fails as for an unknown token, and the kitchen speaker can still confirm it
+### Requirement: Starting a task from an agent
+
+`semaphore_start_task` SHALL take the same parameters as `semaphore_run_task`, check them the same way, and start the task at once, without a token. It is meant for agent approve mode, where the parked call is the preview and approving it is the confirmation. Its description SHALL say to give it the mode `approve`. On success the result SHALL have `taskId`, `project`, `template`, `status` and the `options` sent. Invalid options SHALL fail before anything is started.
+
+#### Scenario: Approved agent start
+- **WHEN** an agent with `semaphore_start_task` in mode `approve` asks to run `Nightly backup` with `survey: { target: "nas" }`, and the creator approves the parked action a day later
+- **THEN** the task starts once with that survey and the message `Started by a Friday agent for <creator>`
+
+#### Scenario: Invalid options from an agent
+- **WHEN** an agent calls `semaphore_start_task` for `Nightly backup` without the required `target`
+- **THEN** the tool fails naming `target`, and nothing is started
+
+#### Scenario: Preview and confirm not offered to agents
+- **WHEN** an agent's tools are resolved
+- **THEN** `semaphore_run_task` and `semaphore_confirm_run` are not among them
 
 ### Requirement: Task status
 

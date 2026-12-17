@@ -39,3 +39,9 @@
 
 - [x] 6.1 Run `pnpm -r build && pnpm -r typecheck && pnpm -r test` in the worktree and verify it is green.
 - [ ] 6.2 (needs the user: the homelab Semaphore URL and a token) Run Friday locally with the real `SEMAPHORE_URL` and `SEMAPHORE_API_TOKEN` and use each tool once in chat. List templates. Preview and confirm a harmless template (a dry run where possible). Check status while it runs and after it finishes, and read its output. Verify the bearer header is accepted, the status values match the spec's finished set, survey values sent as `environment` reach the playbook, and `semaphore_list_tasks` with a template uses the per-template list (no 404 fallback). If the live server differs, fix the code and update the spec and design before ticking this.
+
+## 7. Code review follow-ups
+
+- [x] 7.1 Read a template's runs from `GET /project/{p}/templates/{t}/tasks/last` (404 falls back to the project's list), sort merged rows by `created` then id descending, and make the fake return newest first like Semaphore. Verify the "rare template in a busy project" and fallback tests pass.
+- [x] 7.2 Offer `semaphore_run_task` and `semaphore_confirm_run` on voice and chat only, and refuse both in a voice device's session (`call.device`). Verify the channel test and the "voice speaker can neither preview nor confirm; the Talk page can" test pass.
+- [x] 7.3 Add `semaphore_start_task` (agent only, same checks, direct start, message `Started by a Friday agent for <name>`, description asks for approve mode). Update the spec, design, proposal, README and `openspec/config.yaml` context. Verify the agent start tests pass and `openspec validate semaphore --strict` is valid.

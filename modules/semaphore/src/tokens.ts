@@ -1,6 +1,6 @@
 /**
  * Confirmation tokens for runs (design D4), on calendar's pattern: a preview stores the exact request under a random
- * 6-character token that works once and for 5 minutes. Each token belongs to the user (and voice device) that previewed: anyone else
+ * 6-character token that works once and for 5 minutes. Each token belongs to the user who previewed: anyone else
  * gets the unknown-token answer and the entry stays, so they can neither use it up nor tell it exists.
  */
 import { randomInt } from "node:crypto";
@@ -17,16 +17,11 @@ export interface PendingRun {
   templateName: string;
   body: TaskRequest;
   options: RunOptions;
-  /** `user:<id>` or `none` for a call without a user, plus `|device:<id>` for a voice device's call. */
+  /** `user:<id>`, or `none` for a call without a user. */
   userKey: string;
 }
 
-/**
- * Who may confirm: the caller's user, and the voice device when the call comes from one. Every device acts for the
- * owner, so without the device a preview heard in the kitchen could be confirmed from the bedroom.
- */
-export const userKeyOf = (call: { user?: { id: string }; device?: string }): string =>
-  `${call.user ? `user:${call.user.id}` : "none"}${call.device ? `|device:${call.device}` : ""}`;
+export const userKeyOf = (user: { id: string } | undefined): string => (user ? `user:${user.id}` : "none");
 
 const AGAIN = "so nothing was started. Preview the run again with semaphore_run_task.";
 
