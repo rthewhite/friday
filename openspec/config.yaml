@@ -123,6 +123,26 @@ context: |
   stripped, last 40/200 lines or `match`, 500 chars a line, 8000 in all). Names normalized like Sonos (id, exact,
   unique containment); tasks without a project are looked for per project. 15 s timeout, redirect manual (3xx is an
   error), token scrubbed from Semaphore's messages. Fake server in test/fake-semaphore.ts.
+  Dependency-Track: modules/dependency-track (id dependency-track), Dependency-Track 5 only (5.2+; GET /api/version
+  read once per URL without the key, major < 5 refused, unreadable goes ahead uncached). Required DTRACK_URL (API
+  server; trailing / and /api dropped, absolute http(s) without credentials/query) and secret DTRACK_API_KEY, both read
+  per call. src/client.ts: X-Api-Key header only, redirect "manual" (3xx = error pointing at DTRACK_URL), 15 s per
+  request, v1 pages of 100 (pageNumber/pageSize, X-Total-Count) up to a cap; DtrackError kinds config|credential (401)|
+  permission (403, naming VIEW_PORTFOLIO, VIEW_VULNERABILITY or VULNERABILITY_ANALYSIS_UPDATE, or portfolio access
+  control)|not_found|redirect|version|unavailable|invalid; key redacted from quoted text. Read tools (voice, chat,
+  agent): dtrack_vulnerability_impact (id normalised in src/ids.ts; records looked up in NVD/GITHUB/OSV per id kind,
+  aliases added, at most 10 ids; GET /api/v1/finding textSearchField=VULNERABILITY_ID showSuppressed=true per id,
+  LIKE substring matches dropped, 500 rows in all; per project open vs triaged (suppressed, NOT_AFFECTED,
+  FALSE_POSITIVE, RESOLVED), 25/10 listed with tags and classifier from /v1/project/{uuid} 4 at a time; SBOM-coverage
+  note), dtrack_find_component (GET /api/v2/components name_contains|purl_prefix, version_contains,
+  project_state=ACTIVE, limit 500), dtrack_project_findings (lookup with a version; else /project/concise exact name,
+  isLatest then newest BOM; else /project?searchText, one used, several refused; metrics counts; 50 findings) and
+  dtrack_portfolio_summary. Findings carry refs (src/refs.ts, f + 4 chars, 2 h, LRU 2000, in memory). Triage on voice
+  and chat only: dtrack_set_analysis previews (all checks first, current analysis via GET /api/v1/analysis) and issues
+  a 5-minute single-use token bound to the user (src/tokens.ts; another user's reads as unknown and isn't used up);
+  dtrack_confirm re-reads each analysis, skips changed ones, else PUT /api/v1/analysis with comment "Set through
+  Friday by <name>", reporting updated/skipped/failed. Tests: test/fake-dtrack.ts over fixtures built from the 5.2.3
+  source (test/fixtures/README.md).
   Calendar: modules/calendar (id calendar) has two optional sources and loads when at least one has both keys
   (checked in init). The Work calendar (src/work.ts, src/intake.ts): INTAKE_URL + secret INTAKE_KEY; the
   calendar/refresh job POSTs {"subject":"calendar"} with a bearer key (redirects refused, 30 s) to the homelab intake,

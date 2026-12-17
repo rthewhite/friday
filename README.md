@@ -16,6 +16,7 @@ portal Chat page       ── /api/chat (SSE) ────►├── Gemini te
                                                ├─► modules/calendar  iCloud calendar (CalDAV), Work calendar (intake)
                                                ├─► modules/sonos     Sonos speakers via Home Assistant
                                                ├─► modules/semaphore SemaphoreUI tasks (start, status, output)
+                                               ├─► modules/dependency-track  CVE impact and triage (Dependency-Track 5)
                                                ├─► MCP servers       configured in the portal (HTTP)
                                                └─◄ remote modules    dial in over /ws/modules (e.g. remote/simracing)
 ```
@@ -36,6 +37,7 @@ The repo is a pnpm workspace:
 | `@friday/module-calendar` | `modules/calendar` | The iCloud calendar over CalDAV (list, create, and confirmed edits/deletes with undo) plus a read-only Work calendar from the intake, today's agenda in the prompt, and the `/m/calendar` page (see [Calendar](#calendar-icloud-and-work)) |
 | `@friday/module-sonos` | `modules/sonos` | Spotify playback, multi-room grouping and volume on the Sonos speakers via Home Assistant (see [Sonos](#sonos-via-home-assistant)) |
 | `@friday/module-semaphore` | `modules/semaphore` | Start SemaphoreUI tasks after a confirmed preview, and read their status and output (see [SemaphoreUI](#semaphoreui)) |
+| `@friday/module-dependency-track` | `modules/dependency-track` | "Are we vulnerable to this CVE, and where?", component search, project findings and confirmed triage on a Dependency-Track 5 server (see [Dependency-Track](#dependency-track)) |
 | `@friday/remote-simracing` | `remote/simracing` | Remote module for the gaming PC (mock telemetry for now); not part of the image |
 
 ## Run
@@ -540,6 +542,30 @@ Setup: the Sonos integration in Home Assistant, with each speaker in its area. T
 - Place lookups are cached for 24 hours (a lookup that found nothing for 10 minutes); routes never are.
 
 Setup: create a key at [developer.tomtom.com](https://developer.tomtom.com) with the **Routing** and **Places Search** products enabled (they are separate entitlements), and set `TOMTOM_API_KEY` in Settings > Configuration, then reload the `travel` module once. Changing the key later needs no reload; the next call uses it. A key without the right entitlement fails with TomTom's own "not allowed to access this endpoint" message, which is not the same as a wrong key. The module is `failed` until the key is set; turn it off under System > Modules if you don't want it. The key is sent as a query parameter (TomTom requires it) and is never logged.
+
+## Dependency-Track
+
+`modules/dependency-track` answers vulnerability questions from an [OWASP Dependency-Track](https://dependencytrack.github.io/docs/next/) **5** server (5.2 or later; a 4.x server is refused with its version). Projects there can be hosts, container images or applications, and Friday reports them by name, version, tags and classifier, without mapping them to hosts itself. Read tools, on voice, chat and agent:
+
+- `dtrack_vulnerability_impact` (`id`): "are we vulnerable to CVE-2021-44228?" It looks the id up in NVD, GitHub and OSV, adds the aliases of what it finds (a Maven finding is often recorded under its GHSA id), and searches the portfolio's findings for each of those ids, at most 10. The result lists the affected projects (open findings, at most 25) with the component, version and purl, separately from the triaged ones (not affected, false positive, resolved or suppressed). It also gives the vulnerability's severity, CVSS, EPSS and whether it is a known exploited vulnerability. "Not affected" only covers projects whose SBOM is in Dependency-Track, and the answer says so. At most 500 findings are read.
+- `dtrack_find_component` (`query`, optional `version`): "where do we run log4j-core?" `query` is part of a name, or a purl prefix (`pkg:maven/org.apache.logging.log4j/log4j-core`). Only active projects count.
+- `dtrack_project_findings` (`project`, optional `version`, `minSeverity`, `includeSuppressed`): "what's open on web-01?" It gives the counts per severity and the open findings, most severe first (50 at most). A name without an exact match uses the one project that contains it, or asks which of several is meant.
+- `dtrack_portfolio_summary`: projects, vulnerable projects, findings per severity, audited and suppressed counts, and the risk score.
+
+Every finding in a result has a short `ref` (`f7k2q`), valid for 2 hours. Triage works through refs, on voice and chat only:
+
+- `dtrack_set_analysis` (`findings`: refs, `state`, optional `justification` (only with `NOT_AFFECTED`), `response` and `suppress`, and a required `details`, the reason) changes nothing. It shows each finding's current and new analysis and returns a token that works once, for 5 minutes, and only for the user who previewed it.
+- `dtrack_confirm` (`token`), once the user agreed, records the decision in Dependency-Track with the comment "Set through Friday by <name>". A finding whose analysis someone changed since the preview is skipped rather than overwritten.
+
+Agents get only the read tools, because a confirmation token would expire before an approval. A scheduled agent can still report new criticals.
+
+Setup:
+
+1. In Dependency-Track, create an API key: a service account (5.2+, Administration > Access Management) or a team. Give it `VIEW_PORTFOLIO` and `VIEW_VULNERABILITY`, plus `VULNERABILITY_ANALYSIS_UPDATE` if Friday may triage. Without the last one, the triage tools fail naming that permission. With portfolio access control on, give the key's team access to every project, or `PORTFOLIO_ACCESS_CONTROL_BYPASS`, or "not affected" may only mean "not visible".
+2. Set `DTRACK_URL` (the **API server**, e.g. `https://dtrack-api.example.com`; a trailing `/api` is fine) and `DTRACK_API_KEY` in Settings > Configuration, then reload the `dependency-track` module once. Later changes need no reload. Friday doesn't follow redirects, so pointing it at the frontend fails with a message saying so.
+3. To keep triage to some people, open the module's **Access** under System > Modules and mark `dtrack_set_analysis` and `dtrack_confirm` as restricted (see [Who may use a module](#who-may-use-a-module)).
+
+The module is `failed` until both keys are set; turn it off under System > Modules on a Friday without Dependency-Track. The key is sent only in the `X-Api-Key` header and never logged. Requests time out after 15 seconds.
 
 ## Spotify
 
